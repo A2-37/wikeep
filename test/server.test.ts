@@ -353,6 +353,30 @@ describe('files, public links, import and export', () => {
     assert.equal(h.headers.get('x-content-type-options'), 'nosniff');
     assert.equal((await upload(p, 'big.bin', new Uint8Array(1_100_000))).status, 413);
   });
+  it('sends the part of a file that a player asks for', async () => {
+    const p = await w.page(w.owner);
+    const f = await (await upload(p, 'talk.mp4', '0123456789')).json();
+    const share = (await w.owner.post(`/pages/${p}/shares`, {})).data.link.split('/').pop();
+    const ask = async (headers: Record<string, string> = {}, init: RequestInit = {}, who: Who = w.owner, url = f.url) => {
+      const r = await who.raw(url, { ...init, headers });
+      return [r.status, await r.text(), r.headers.get('content-range'), r.headers.get('content-length')];
+    };
+    const whole = [200, '0123456789', null, '10'];
+    assert.deepEqual(await ask({ range: 'bytes=2-4' }), [206, '234', 'bytes 2-4/10', '3']);
+    assert.deepEqual(await ask({ range: 'bytes=5-' }), [206, '56789', 'bytes 5-9/10', '5']);
+    assert.deepEqual(await ask({ range: 'bytes=-3' }), [206, '789', 'bytes 7-9/10', '3']);
+    assert.deepEqual(await ask({ range: 'bytes=8-99' }), [206, '89', 'bytes 8-9/10', '2']);
+    assert.deepEqual(await ask({ range: 'bytes=-99' }), [206, '0123456789', 'bytes 0-9/10', '10']);
+    assert.deepEqual(await ask({ range: 'bytes=0-0' }), [206, '0', 'bytes 0-0/10', '1']);
+    for (const range of ['bytes=10-', 'bytes=20-30', 'bytes=-0']) assert.deepEqual((await ask({ range })).slice(0, 3), [416, '', 'bytes */10'], range);
+    assert.deepEqual(await ask(), whole);
+    for (const range of ['bytes=4-2', 'bytes=0-1,3-4', 'bytes=-', 'lines=1-2', 'bytes=a-b']) assert.deepEqual(await ask({ range }), whole, range);
+    assert.deepEqual(await ask({ range: 'bytes=2-4', 'if-range': `"${f.id}"` }), [206, '234', 'bytes 2-4/10', '3']);
+    assert.deepEqual(await ask({ range: 'bytes=2-4', 'if-range': '"older"' }), whole);
+    assert.deepEqual(await ask({ range: 'bytes=2-4' }, { method: 'HEAD' }), [200, '', null, '10']);
+    assert.deepEqual(await ask({ range: 'bytes=2-4' }, {}, w.nobody, `/s/${share}${f.url}`), [206, '234', 'bytes 2-4/10', '3']);
+    assert.deepEqual(await ask({}, {}, w.nobody, `/s/${share}${f.url}`), whole);
+  });
   it('shares exactly what was shared', async () => {
     const top = await w.page(w.owner, { title: 'Public', body: 'hello world' });
     const kid = await w.page(w.owner, { title: 'Kid', parent: top });
