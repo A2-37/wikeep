@@ -11,7 +11,7 @@ import { type Db, newId } from './db.ts';
 import { join as joinPath } from 'node:path';
 import { type AskSettings, NO_ASK, ask } from './ask.ts';
 import { Copies } from './copies.ts';
-import { Files, exportSpace, importZip, store } from './files.ts';
+import { Files, byteRange, exportSpace, importZip, store } from './files.ts';
 import { Live } from './live.ts';
 import { Mcp } from './mcp.ts';
 import { Events } from './events.ts';
@@ -999,9 +999,14 @@ export function createApp(db: Db, opts: Options) {
     };
     if (c.req.headers['if-none-match'] === `"${id}"`) { c.res.writeHead(304).end(); return; }
     headers.etag = `"${id}"`;
-    c.res.writeHead(200, { ...headers, 'content-length': f.size });
+    // If the browser kept a part of an older file, it gets the whole new one.
+    const same = [undefined, headers.etag].includes(c.req.headers['if-range'] as string | undefined);
+    const part = c.req.method === 'GET' && same ? byteRange(c.req.headers.range, f.size) : null;
+    if (part === 'outside') { c.res.writeHead(416, { 'content-range': `bytes */${f.size}` }).end(); return; }
+    if (part) c.res.writeHead(206, { ...headers, 'content-length': part.end - part.start + 1, 'content-range': `bytes ${part.start}-${part.end}/${f.size}` });
+    else c.res.writeHead(200, { ...headers, 'content-length': f.size });
     if (c.req.method === 'HEAD') { c.res.end(); return; }
-    files.open(id).on('error', () => c.res.destroy()).pipe(c.res);
+    files.open(id, part ?? undefined).on('error', () => c.res.destroy()).pipe(c.res);
   };
   on('GET', '/files/:id/.*', (c) => { const f = files.info(c.p[0]!); if (!f) throw notFound('That file'); access.page(c.actor, f.page_id, 1, true); sendFile(c, f.id); });
   anyone('GET', '/s/:share/files/:id/.*', (c) => { const s = openShare(c.req, c.p[0]!); const f = files.info(c.p[1]!); if (!f || !inShare(s, f.page_id)) throw notFound('That file'); sendFile(c, f.id); });
