@@ -133,7 +133,9 @@ describe('rules for everyone', () => {
 
   it('slows down a key that asks too often, and nobody else', async () => {
     const key = w.as({ authorization: `Bearer ${await w.key(sam, 'read')}` });
-    const all = await Promise.all(Array.from({ length: 1300 }, () => key.raw('/api/spaces/none/tree').then((r) => r.status)));
+    // In groups, because macOS and Windows refuse connections when too many come in the same instant.
+    const all: number[] = [];
+    while (all.length < 1300) all.push(...await Promise.all(Array.from({ length: 50 }, () => key.raw('/api/spaces/none/tree').then((r) => r.status))));
     assert.ok(all.filter((s) => s === 429).length === 100, String(all.filter((s) => s === 429).length));
     const r = await key.raw('/api/home');
     assert.equal(r.status, 429);
