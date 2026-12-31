@@ -255,6 +255,11 @@ export const MIGRATIONS = [
   `
   ALTER TABLE tokens ADD COLUMN expires_at INTEGER;
   `,
+  // Remember who was told about each comment, including replies and notices to the page owner.
+  `
+  ALTER TABLE notices ADD COLUMN comment_id TEXT REFERENCES comments(id) ON DELETE SET NULL;
+  CREATE UNIQUE INDEX notices_comment ON notices (comment_id, user_id) WHERE comment_id IS NOT NULL;
+  `,
 ];
 
 /** Which version of the data this program writes. */

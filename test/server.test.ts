@@ -291,6 +291,38 @@ describe('pages', () => {
     await m.post(`/pages/${p}/comments`, { body: 'Reply', thread: data.id });
     assert.equal((await w.owner.get('/notices')).data[0].kind, 'reply');
   });
+  it('notifies people added in a comment edit only once and only if they have access', async () => {
+    const author = await w.invite('Ari Writer');
+    const first = await w.invite('Jin Park');
+    const added = await w.invite('Mia Cole');
+    const guest = await w.invite('Gus Guest', 'guest');
+    const p = await w.page(w.owner);
+    assert.equal((await guest.get(`/pages/${p}`)).status, 404);
+    const { data } = await author.post(`/pages/${p}/comments`, { body: 'Ask @Jin Park' });
+    const edit = async (body: string) => assert.equal((await author.patch(`/comments/${data.id}`, { body })).status, 200);
+    const notices = async (who: Who) => w.db.all<{ kind: string }>('SELECT kind FROM notices WHERE user_id = ? AND page_id = ? ORDER BY id', await w.id(who), p).map((n) => n.kind);
+    const body = 'Ask @jin park, @Mia Cole, @Mia Cole, @Ari Writer, @Gus Guest and @Olga Owner';
+    assert.equal((await first.patch(`/comments/${data.id}`, { body })).status, 403);
+    assert.deepEqual(await notices(added), []);
+    await Promise.all([edit(body), edit(body)]);
+    assert.deepEqual(await notices(added), ['mention']);
+    // Notices sent before the update have no comment id. Retaining a name must still be quiet.
+    w.db.run('UPDATE notices SET comment_id = NULL WHERE user_id = ? AND page_id = ?', await w.id(first), p);
+    await edit('Still asking @Jin Park and @Mia Cole');
+    assert.deepEqual(await notices(first), ['mention']);
+    assert.deepEqual(await notices(author), []);
+    assert.deepEqual(await notices(guest), []);
+    assert.deepEqual(await notices(w.owner), ['comment']);
+    await edit('Ask later');
+    assert.equal((await w.owner.put(`/spaces/${w.team}/members/${await w.id(guest)}`, { role: 'view' })).status, 200);
+    await edit('Ask @Mia Cole and @Gus Guest again');
+    assert.deepEqual(await notices(guest), ['mention']);
+    assert.deepEqual(await notices(added), ['mention']);
+    assert.equal((await author.post(`/pages/${p}/comments`, { body: 'Another question for @Mia Cole' })).status, 200);
+    assert.deepEqual(await notices(added), ['mention', 'mention']);
+    assert.equal((await author.del(`/comments/${data.id}`)).status, 200);
+    assert.deepEqual(await notices(added), ['mention', 'mention']);
+  });
 });
 
 describe('writing together', () => {

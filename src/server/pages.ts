@@ -664,7 +664,7 @@ export class Pages {
     const id = newId();
     this.db.run('INSERT INTO comments (id, page_id, thread_id, user_id, body, quote, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', id, pageId, input.thread ?? null, actor.user.id, body, String(input.quote ?? '').slice(0, 500), Date.now());
     const told = new Set<string>([actor.user.id]);
-    const tell = (userId: string | null, kind: string) => { if (userId && !told.has(userId) && this.canOpen(userId, page)) { told.add(userId); this.tell(userId, kind, pageId, actor.user.id); } };
+    const tell = (userId: string | null, kind: string) => { if (userId && !told.has(userId) && this.canOpen(userId, page)) { told.add(userId); this.tell(userId, kind, pageId, actor.user.id, id); } };
     for (const u of this.mentioned(body)) tell(u, 'mention');
     if (input.thread) for (const c of this.db.all<{ user_id: string }>('SELECT DISTINCT user_id FROM comments WHERE id = ? OR thread_id = ?', input.thread, input.thread)) tell(c.user_id, 'reply');
     tell(page.owner_id ?? page.created_by, 'comment');
@@ -694,31 +694,40 @@ export class Pages {
     this.emit({ type: 'comments', page: page.id });
   }
   changeComment(actor: Actor, id: string, input: { body?: unknown; resolved?: boolean } | null) {
-    const c = this.db.get<any>('SELECT id, page_id, user_id, thread_id FROM comments WHERE id = ?', id);
-    if (!c) throw notFound('That comment');
-    const page = this.access.page(actor, c.page_id);
-    if (actor.scope !== 'full') throw new Fail(403, 'Access keys cannot change comments.');
-    const mine = c.user_id === actor.user.id;
-    const level = this.access.level(actor.user, page);
-    if (input === null) {
-      if (!mine && level < 3) throw new Fail(403, 'You can only delete your own comments.');
-      this.db.run('DELETE FROM comments WHERE id = ?', id);
-    } else {
-      if (input.body !== undefined) {
-        if (!mine) throw new Fail(403, 'You can only edit your own comments.');
-        this.db.run('UPDATE comments SET body = ?, edited_at = ? WHERE id = ?', goodText(input.body, 'Comment', 10_000), Date.now(), id);
+    this.db.tx(() => {
+      const c = this.db.get<{ page_id: string; user_id: string | null; thread_id: string | null }>('SELECT page_id, user_id, thread_id FROM comments WHERE id = ?', id);
+      if (!c) throw notFound('That comment');
+      const page = this.access.page(actor, c.page_id);
+      if (actor.scope !== 'full') throw new Fail(403, 'Access keys cannot change comments.');
+      const mine = c.user_id === actor.user.id;
+      const level = this.access.level(actor.user, page);
+      if (input === null) {
+        if (!mine && level < 3) throw new Fail(403, 'You can only delete your own comments.');
+        this.db.run('DELETE FROM comments WHERE id = ?', id);
+      } else {
+        if (input.body !== undefined) {
+          if (!mine) throw new Fail(403, 'You can only edit your own comments.');
+          const body = goodText(input.body, 'Comment', 10_000);
+          const previous = this.db.get<{ body: string }>('SELECT body FROM comments WHERE id = ?', id)!.body;
+          const before = new Set(this.mentioned(previous));
+          this.db.run('UPDATE comments SET body = ?, edited_at = ? WHERE id = ?', body, Date.now(), id);
+          for (const u of this.mentioned(body)) {
+            if (u !== actor.user.id && !before.has(u) && this.canOpen(u, page)) this.tell(u, 'mention', page.id, actor.user.id, id);
+          }
+        }
+        if (input.resolved !== undefined) {
+          if (!mine && level < 2) throw new Fail(403, 'Only people who can edit this page can resolve comments.');
+          this.db.run('UPDATE comments SET resolved = ? WHERE id = ?', input.resolved ? 1 : 0, c.thread_id ?? id);
+        }
       }
-      if (input.resolved !== undefined) {
-        if (!mine && level < 2) throw new Fail(403, 'Only people who can edit this page can resolve comments.');
-        this.db.run('UPDATE comments SET resolved = ? WHERE id = ?', input.resolved ? 1 : 0, c.thread_id ?? id);
-      }
-    }
-    this.emit({ type: 'comments', page: page.id });
+      this.emit({ type: 'comments', page: page.id });
+    });
   }
 
-  tell(userId: string, kind: string, pageId: string, actorId: string | null) {
-    this.db.run('INSERT INTO notices (user_id, kind, page_id, actor_id, at) VALUES (?, ?, ?, ?, ?)', userId, kind, pageId, actorId, Date.now());
-    this.emit({ type: 'notices', user: userId });
+  tell(userId: string, kind: string, pageId: string, actorId: string | null, commentId: string | null = null) {
+    const { changes } = this.db.run(`INSERT INTO notices (user_id, kind, page_id, actor_id, at, comment_id) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(comment_id, user_id) WHERE comment_id IS NOT NULL DO NOTHING`, userId, kind, pageId, actorId, Date.now(), commentId);
+    if (changes) this.emit({ type: 'notices', user: userId });
   }
   notices(user: User) {
     const can = this.access.filter(user);
