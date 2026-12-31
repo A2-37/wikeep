@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { get } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import { Db } from '../src/server/db.ts';
-import { backup } from '../src/server/files.ts';
+import { Files, backup } from '../src/server/files.ts';
 import { merge } from '../src/server/pages.ts';
 import { freshness, pageLinks, setTask, smallestEdit } from '../src/shared/text.ts';
 import { Typist, type Who, until, wiki } from './helpers.ts';
@@ -376,6 +377,24 @@ describe('files, public links, import and export', () => {
     assert.deepEqual(await ask({ range: 'bytes=2-4' }, { method: 'HEAD' }), [200, '', null, '10']);
     assert.deepEqual(await ask({ range: 'bytes=2-4' }, {}, w.nobody, `/s/${share}${f.url}`), [206, '234', 'bytes 2-4/10', '3']);
     assert.deepEqual(await ask({}, {}, w.nobody, `/s/${share}${f.url}`), whole);
+  });
+  it('closes the file when a download is cancelled', async (t) => {
+    const big = await wiki(); // room for a file that does not fit in the buffers of a connection
+    try {
+      const f = await (await big.owner.raw(`/api/pages/${await big.page(big.owner)}/files?name=talk.mp4`, { method: 'POST', body: new Uint8Array(20_000_000) })).json();
+      const open = t.mock.method(Files.prototype, 'open');
+      for (const range of [undefined, 'bytes=5-']) {
+        await new Promise<void>((done, fail) => {
+          const r = get(big.base + f.url, { headers: { cookie: big.owner.cookie, ...(range && { range }) } }, (res) => { res.once('data', () => { res.destroy(); done(); }); });
+          r.on('error', fail);
+        });
+        const file = open.mock.calls.at(-1)!.result!;
+        await until(() => file.closed, 'the file to close');
+        assert.ok(file.bytesRead < 20_000_000 - 5, 'stopped early');
+      }
+      assert.equal(open.mock.callCount(), 2);
+      assert.equal((await (await big.owner.raw(f.url)).arrayBuffer()).byteLength, 20_000_000, 'the next download is whole');
+    } finally { await big.stop(); }
   });
   it('shares exactly what was shared', async () => {
     const top = await w.page(w.owner, { title: 'Public', body: 'hello world' });
