@@ -264,6 +264,12 @@ export const MIGRATIONS = [
   `
   ALTER TABLE invites ADD COLUMN many INTEGER NOT NULL DEFAULT 0;
   `,
+  // All of what stands in a [[link]] with a # in it, because that can be the title of a page too: [[C# guide]].
+  `
+  ALTER TABLE links ADD COLUMN whole TEXT;
+  CREATE INDEX links_whole ON links (whole COLLATE NOCASE) WHERE whole IS NOT NULL;
+  INSERT OR IGNORE INTO to_index SELECT n FROM texts WHERE body LIKE '%[[%#%]]%';
+  `,
 ];
 
 /** Which version of the data this program writes. */
