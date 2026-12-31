@@ -74,6 +74,8 @@ To keep it installed:
 npm install -g @uniqueoss/wikeep
 wikeep                          # http://localhost:4600, data in ~/.wikeep
 wikeep --port 8080 --data ./wiki
+wikeep --wifi                   # private: people in the same Wi-Fi or office network
+wikeep --share                  # public: a link that works from anywhere, through Cloudflare
 wikeep --help
 ```
 

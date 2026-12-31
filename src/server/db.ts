@@ -260,6 +260,10 @@ export const MIGRATIONS = [
   ALTER TABLE notices ADD COLUMN comment_id TEXT REFERENCES comments(id) ON DELETE SET NULL;
   CREATE UNIQUE INDEX notices_comment ON notices (comment_id, user_id) WHERE comment_id IS NOT NULL;
   `,
+  // An invite that more than one person can use, until it ends or is cancelled.
+  `
+  ALTER TABLE invites ADD COLUMN many INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 /** Which version of the data this program writes. */
