@@ -1059,6 +1059,13 @@ try {
     await a.waitFor();
     assert.equal(await a.getAttribute('href'), `/p/${target}`);
   });
+  await step('opens a page with a # in its title, and still leads to a heading', async () => {
+    const guide = await make('C# guide', 'Curly brackets.');
+    const handbook = await make('Handbook', '## Holidays');
+    await olga.goto(`${base}/p/${await make('Languages', '[[C# guide]] and [[Handbook#Holidays]] and [[Lost#One]]')}`);
+    await olga.locator('.paper a', { hasText: 'C# guide' }).waitFor();
+    assert.deepEqual(await olga.locator('.paper .prose a').evaluateAll((all) => all.map((a) => a.getAttribute('href') ?? a.dataset.create)), [`/p/${guide}`, `/p/${handbook}#holidays`, 'Lost']);
+  });
   await step('speaks other languages', async () => {
     const state = await olga.context().storageState();
     for (const [lang, home, all] of [['de-DE', 'Start', /Alles, was Northwind/], ['ja-JP', 'ホーム', /Northwind/], ['hi-IN', 'होम', /Northwind/], ['pt-BR', 'Início', /Northwind/], ['zh-CN', '首页', /Northwind/], ['es-MX', 'Inicio', /Northwind/], ['fr-FR', 'Accueil', /Northwind/]]) {
