@@ -66,7 +66,7 @@ Two things go wrong with team wikis. They are a chore to run, and their pages qu
 
 ## Running it
 
-You need [Node.js](https://nodejs.org) 22.16 or newer.
+You need [Node.js](https://nodejs.org) 18 or newer. Wikeep runs on 22.16 and newer. If yours is older, it gets the right one for itself the first time and leaves yours alone.
 
 To keep it installed:
 

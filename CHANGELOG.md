@@ -1,5 +1,9 @@
 # Changes
 
+## Not released yet
+
+- `npx @uniqueoss/wikeep` starts on older versions of Node.js too. Wikeep then gets the right one from nodejs.org for itself, once, and leaves yours alone.
+
 ## 0.3.0
 
 **Your words are safe**
