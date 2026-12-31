@@ -133,7 +133,9 @@ describe('rules for everyone', () => {
 
   it('slows down a key that asks too often, and nobody else', async () => {
     const key = w.as({ authorization: `Bearer ${await w.key(sam, 'read')}` });
-    const all = await Promise.all(Array.from({ length: 1300 }, () => key.raw('/api/spaces/none/tree').then((r) => r.status)));
+    // In small groups, because some systems refuse a thousand new connections at the same moment.
+    const all: number[] = [];
+    while (all.length < 1300) all.push(...await Promise.all(Array.from({ length: 50 }, () => key.raw('/api/spaces/none/tree').then((r) => r.status))));
     assert.ok(all.filter((s) => s === 429).length === 100, String(all.filter((s) => s === 429).length));
     const r = await key.raw('/api/home');
     assert.equal(r.status, 429);
@@ -182,6 +184,48 @@ describe('leaving, and taking over', () => {
     assert.equal((await w.owner.get(`/pages/${page}`)).data.body, 'salaries');
     assert.equal((await w.owner.post(`/spaces/${kept}/adopt`)).status, 404);
     assert.ok((await w.owner.get('/activity')).data.some((a: any) => a.action === 'space.adopted'));
+  });
+
+  it('looks through the whole activity list, and saves it as a file', async (t) => {
+    const w = await wiki();
+    t.after(w.stop);
+    const sam = await w.invite('Sam');
+    const [olga, him] = [await w.id(w.owner), await w.id(sam)];
+    w.db.run('DELETE FROM activity');
+    const day = 86_400_000;
+    const now = Date.now();
+    const add = (ago: number, who: string | null, action: string, detail: string) => w.db.run('INSERT INTO activity (at, user_id, action, detail, ip) VALUES (?, ?, ?, ?, ?)', now - ago * day, who, action, detail, '::1');
+    add(60, olga, 'space.member', 'Payroll: sam@example.com');
+    for (let i = 0; i < 1200; i++) add(59 - i / 100, i % 2 ? olga : him, 'login', `n${i}`);
+    add(1, him, 'space.member', 'Diary');
+    add(1, null, 'login.failed', '=HYPERLINK("http://example.com")');
+    const list = async (q = '') => (await w.owner.get(`/activity${q}`)).data as { id: number; who: string; action: string; detail: string }[];
+
+    const all = await list();
+    assert.equal(all.length, 300);
+    for (let next = all; next.length === 300;) { next = await list(`?before=${all.at(-1)!.id}`); all.push(...next); }
+    assert.deepEqual([all.length, new Set(all.map((a) => a.id)).size, all.at(-1)!.detail], [1203, 1203, 'Payroll: sam@example.com']);
+
+    assert.deepEqual((await list('?action=space.member')).map((a) => a.detail), ['Diary', 'Payroll: sam@example.com']);
+    assert.deepEqual((await list(`?action=space.member&who=${olga}`)).map((a) => a.detail), ['Payroll: sam@example.com']);
+    assert.ok((await list(`?who=${him}`)).every((a) => a.who === 'Sam'));
+    assert.deepEqual((await list(`?from=${now - 61 * day}&to=${now - 59.5 * day}`)).map((a) => a.detail), ['Payroll: sam@example.com']);
+    assert.deepEqual(await list("?action=' OR 1=1 --"), []);
+
+    const file = async (q = '') => { const r = await w.owner.raw(`/api/activity/csv${q}`); assert.match(r.headers.get('content-type')!, /^text\/csv/); return Buffer.from(await r.arrayBuffer()).toString('utf8'); };
+    const lines = (await file()).split('\r\n');
+    assert.equal(lines[0], '\ufeffWhen,Who,What,Details,Address');
+    assert.equal(lines.length, 1205, 'a heading, every entry, and the end');
+    assert.ok(lines[1]!.endsWith(`,"","login.failed","'=HYPERLINK(""http://example.com"")","::1"`), lines[1]);
+    assert.equal((await file(`?action=space.member&who=${him}`)).split('\r\n').length, 3);
+    for (const start of ['=1', '+1', '-1', '@x', ' =1', '\t=1']) {
+      await w.db.run('UPDATE users SET name = ? WHERE id = ?', start, him);
+      assert.ok((await file('?action=space.member')).includes(`"'${start}"`), JSON.stringify(start));
+    }
+
+    const key = w.as({ authorization: `Bearer ${await w.key(w.owner, 'write')}` });
+    for (const who of [sam, key]) for (const path of ['/activity', '/activity/csv']) assert.equal((await who.get(path)).status, 403);
+    assert.equal((await w.nobody.get('/activity/csv')).status, 401);
   });
 
   it('forgets a person and keeps what they wrote', async (t) => {

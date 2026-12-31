@@ -6,7 +6,9 @@ import { useEffect } from 'preact/hooks';
 import { go, listen, loadMe, state, stopListening, t, toast, use } from './lib.ts';
 import { PageView } from './page.tsx';
 import { Notices, Sidebar, Trash, openPalette } from './shell.tsx';
-import { Address, Care, Home, Join, Login, MustTwoStep, Reset, Settings, Setup, Shared, SmallBar, SpaceScreen, applyTheme } from './screens.tsx';
+import { Insights, Tasks, addBuiltIn } from './work.tsx';
+import { Address, Care, Home, Join, Login, MustTwoStep, Reset, Settings, Setup, Shared, SmallBar, SpaceScreen } from './screens.tsx';
+import { applyTheme } from './looks.ts';
 import { Ask, LinkMap, PersonScreen, Present, Print } from './tools.tsx';
 import { Overlay, Toast, close } from './ui.tsx';
 
@@ -14,7 +16,7 @@ function Screen({ path }: { path: string }) {
   const url = new URL(path, location.origin);
   const [, a, b, c] = url.pathname.split('/');
   if (a === 'p' && b) return <PageView key={b} id={b} />;
-  const [title, view] = a === 'care' ? [t('Needs care'), <Care />] : a === 'notices' ? [t('Notices'), <Notices />] : a === 'space' && b ? (c === 'trash' ? [t('Trash'), <Trash space={b} />] : [t('Space'), <SpaceScreen key={b} id={b} />]) : a === 'ask' ? [t('Ask'), <Ask key={url.search} first={url.searchParams.get('q') ?? ''} />] : a === 'map' && b ? [t('Map of links'), <LinkMap key={b} space={b} />] : a === 'person' && b ? [t('Person'), <PersonScreen key={b} id={b} />] : a === 'settings' ? [t('Settings'), <Settings tab={b ?? ''} />] : a === '' ? [t('Home'), <Home />] : [t('Not found'), <div class="sheet"><h1>{t('There is nothing here')}</h1><button type="button" onClick={() => go('/')}>{t('Go home')}</button></div>];
+  const [title, view] = a === 'care' ? [t('Needs care'), <Care />] : a === 'notices' ? [t('Notices'), <Notices />] : a === 'tasks' ? [t('Tasks'), <Tasks />] : a === 'space' && b ? (c === 'trash' ? [t('Trash'), <Trash space={b} />] : c === 'insights' ? [t('Insights'), <Insights key={b} space={b} />] : [t('Space'), <SpaceScreen key={b} id={b} />]) : a === 'ask' ? [t('Ask'), <Ask key={url.search} first={url.searchParams.get('q') ?? ''} />] : a === 'map' && b ? [t('Map of links'), <LinkMap key={b} space={b} />] : a === 'person' && b ? [t('Person'), <PersonScreen key={b} id={b} />] : a === 'settings' ? [t('Settings'), <Settings tab={b ?? ''} />] : a === '' ? [t('Home'), <Home />] : [t('Not found'), <div class="sheet"><h1>{t('There is nothing here')}</h1><button type="button" onClick={() => go('/')}>{t('Go home')}</button></div>];
   return <><SmallBar title={title as string} /><Titled title={title as string} />{view}</>;
 }
 function Titled({ title }: { title: string }) { useEffect(() => { document.title = `${title} · ${state.me?.team ?? 'Wikeep'}`; }, [title]); return null; }
@@ -48,5 +50,6 @@ function App() {
 }
 
 applyTheme();
+addBuiltIn();
 render(<><App /><Overlay /><Toast /></>, document.getElementById('app')!);
 loadMe().catch((e) => { toast(e.message, { bad: true }); setTimeout(() => location.reload(), 5000); });

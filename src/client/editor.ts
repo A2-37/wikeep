@@ -1,7 +1,7 @@
 import { type Extension, type EditorState, Facet, type Range, RangeSetBuilder, StateField, Prec } from '@codemirror/state';
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate, WidgetType, drawSelection, dropCursor, keymap, placeholder } from '@codemirror/view';
 import { defaultKeymap, indentWithTab } from '@codemirror/commands';
-import { HighlightStyle, LanguageDescription, ensureSyntaxTree, syntaxHighlighting, syntaxTree } from '@codemirror/language';
+import { HighlightStyle, ensureSyntaxTree, syntaxHighlighting, syntaxTree } from '@codemirror/language';
 import { type Completion, type CompletionContext, type CompletionResult, autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from '@codemirror/autocomplete';
 import { markdown, markdownKeymap, markdownLanguage } from '@codemirror/lang-markdown';
 import { tags as g } from '@lezer/highlight';
@@ -9,16 +9,8 @@ import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next';
 import { UndoManager } from 'yjs';
 import { api, attempt, blocks, pagePath, state, t, toast } from './lib.ts';
 import type { LiveDoc } from './livedoc.ts';
+import { LANGS } from './languages.ts';
 import { render } from './markdown.ts';
-
-const lang = (name: string, alias: string[], load: () => Promise<any>) => LanguageDescription.of({ name, alias, load });
-const js = (c: object) => () => import('@codemirror/lang-javascript').then((m) => m.javascript(c));
-const LANGS = [
-  lang('javascript', ['js', 'jsx', 'mjs'], js({ jsx: true })), lang('typescript', ['ts', 'tsx'], js({ jsx: true, typescript: true })),
-  lang('json', [], () => import('@codemirror/lang-json').then((m) => m.json())), lang('python', ['py'], () => import('@codemirror/lang-python').then((m) => m.python())),
-  lang('html', ['xml', 'vue', 'svelte'], () => import('@codemirror/lang-html').then((m) => m.html())), lang('css', ['scss'], () => import('@codemirror/lang-css').then((m) => m.css())),
-  lang('sql', [], () => import('@codemirror/lang-sql').then((m) => m.sql())), lang('yaml', ['yml'], () => import('@codemirror/lang-yaml').then((m) => m.yaml())),
-];
 
 const look = HighlightStyle.define([
   { tag: g.strong, fontWeight: '700' }, { tag: g.emphasis, fontStyle: 'italic' }, { tag: g.strikethrough, textDecoration: 'line-through' },

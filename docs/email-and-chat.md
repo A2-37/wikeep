@@ -12,6 +12,8 @@ Add one in **Settings → Chat apps**. First make an "incoming webhook" in Slack
 
 Choose one space or every open space, and which news to send: new pages, changes, comments, suggested edits, and pages that are due for a check. Private spaces are never included unless you choose one by name. Changes to one page are gathered for two minutes, so a writing session is one message.
 
+**Edit** changes the name, the news and the space of a connection, or gives it a new address. The old address is never shown. The secret of a webhook stays the same.
+
 ## Searching from Slack
 
 1. Make a Slack app with a slash command such as `/wiki`.

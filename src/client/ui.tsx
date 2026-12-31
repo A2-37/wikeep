@@ -1,6 +1,6 @@
 import type { ComponentChildren, JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { type Person, attempt, set, state, t, toast, use } from './lib.ts';
+import { type Person, attempt, set, state, t, toast, toClipboard, use } from './lib.ts';
 
 export const px = (n: number) => `${n}px`;
 type IconNode = [string, Record<string, string | number | undefined>][];
@@ -9,7 +9,7 @@ export function Icon({ i, size = 18 }: { i: unknown; size?: number }) {
 }
 /** The Wikeep mark: a book with a ribbon. */
 export function Mark({ size, light }: { size: number; light?: boolean }) {
-  const [a, b] = light ? ['#fff', '#111'] : ['var(--ink)', 'var(--page)'];
+  const [a, b] = light ? ['var(--ribbon)', 'var(--cloth)'] : ['var(--ink)', 'var(--page)'];
   return <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true"><path fill={a} d="M8 10a6 6 0 0 1 6-6h42v56H14a6 6 0 0 1-6-6z" /><path fill={b} d="M14 49h42v5H14a2.5 2.5 0 0 1 0-5zM36 4h10v26l-5-5-5 5z" /></svg>;
 }
 export function IconButton({ i, label, on, badge, ...rest }: { i: unknown; label: string; on?: boolean; badge?: number } & JSX.IntrinsicElements['button']) {
@@ -93,11 +93,16 @@ export function Menu({ label, icon, items, align = 'right' }: { label: string; i
   );
 }
 
+/** Copies text and says so. If the browser does not allow it, the text appears in a field to copy by hand. */
+export async function copy(text: string, done = t('Copied')) {
+  if (await toClipboard(text)) toast(done);
+  else open(<Dialog title={t('Press Ctrl C to copy')}><textarea class="codes" readOnly rows={8} aria-label={t('Text to copy')} onFocus={(e) => e.currentTarget.select()}>{text}</textarea></Dialog>);
+}
 export function Copy({ text, label = t('Copy') }: { text: string; label?: string }) {
   return (
     <div class="copy-line">
       <input readOnly value={text} aria-label={t('Text to copy')} onFocus={(e) => e.currentTarget.select()} />
-      <button type="button" class="primary" onClick={(e) => { const i = e.currentTarget.previousElementSibling as HTMLInputElement; navigator.clipboard?.writeText(text).then(() => toast(t('Copied')), () => { i.select(); toast(t('Press Ctrl C to copy')); }) ?? i.select(); }}>{label}</button>
+      <button type="button" class="primary" onClick={async (e) => { const i = e.currentTarget.previousElementSibling as HTMLInputElement; if (await toClipboard(text)) toast(t('Copied')); else { i.select(); toast(t('Press Ctrl C to copy')); } }}>{label}</button>
     </div>
   );
 }

@@ -313,6 +313,44 @@ describe('chat apps, webhooks and Ask', () => {
     assert.equal(mine.body.page.title, 'Secret plan');
     assert.equal(mine.headers['x-wikeep-signature'], `sha256=${createHmac('sha256', hook.secret).update(`${mine.headers['x-wikeep-time']}.${JSON.stringify(mine.body)}`).digest('hex')}`);
   });
+  it('changes a chat app or webhook without making it again', async () => {
+    const made = (await w.owner.post('/hooks', { kind: 'webhook', name: 'builds', url: `${base}/first`, events: ['created'] })).data;
+    const mine = async (who = w.owner) => (await who.get('/hooks')).data.find((h: any) => h.id === made.id);
+    const change = (body: object, who = w.owner) => who.patch(`/hooks/${made.id}`, body);
+    assert.equal((await change({ name: 'Builds', events: ['comment', 'created'] })).status, 200);
+    assert.deepEqual([(await mine()).name, (await mine()).events], ['Builds', ['created', 'comment']]);
+    const p = await w.page(w.owner, { title: 'News' });
+    await w.owner.post(`/pages/${p}/comments`, { body: 'hello' });
+    got.length = 0;
+    await flush();
+    assert.deepEqual(got.filter((g) => g.path === '/first').map((g) => g.body.event).sort(), ['page.comment', 'page.created']);
+    assert.equal((await mine()).result, 'ok');
+
+    assert.equal((await change({ url: `${base}/second` })).status, 200);
+    assert.deepEqual([(await mine()).at, (await mine()).result], [null, ''], 'the new address has not answered yet');
+    assert.equal((await w.owner.post(`/hooks/${made.id}/test`)).status, 200);
+    const last = got.at(-1)!;
+    assert.equal(last.path, '/second');
+    assert.equal(last.headers['x-wikeep-signature'], `sha256=${createHmac('sha256', made.secret).update(`${last.headers['x-wikeep-time']}.${JSON.stringify(last.body)}`).digest('hex')}`, 'the secret stays the same');
+    for (const answer of [await w.owner.get('/hooks'), await change({ url: '' })]) assert.ok(!/first|second|whsec_/.test(JSON.stringify(answer.data)), 'no address and no secret is shown');
+
+    for (const bad of [{ url: 'ftp://example.com' }, { url: 'nonsense' }, { events: [] }, { events: ['other'] }, { name: ' ' }]) assert.equal((await change(bad)).status, 400, JSON.stringify(bad));
+    assert.equal((await w.owner.patch('/hooks/nothing', { name: 'x' })).status, 404);
+
+    const hidden = (await w.owner.post('/spaces', { name: 'Board', private: true })).data.id;
+    const member = await w.invite('Moe Member');
+    const admin = await w.invite('Ada Admin', 'admin');
+    assert.equal((await change({ name: 'x' }, member)).status, 403);
+    assert.equal((await change({ space: hidden }, admin)).status, 404, 'a private space that the admin cannot open');
+    assert.equal((await change({ space: hidden })).status, 200);
+    for (const body of [{ url: `${base}/stolen` }, { space: null }, { name: 'x' }]) assert.equal((await change(body, admin)).status, 403, 'news of a space the admin does not manage');
+    const secret = await w.page(w.owner, { space: hidden, title: 'Board plan' });
+    await flush();
+    assert.ok(got.some((g) => g.path === '/second' && g.body.page.id === secret) && !got.some((g) => g.path === '/stolen'));
+    const written = (await w.owner.get('/activity')).data.filter((a: any) => a.action === 'hook.changed').map((a: any) => a.detail);
+    assert.deepEqual(written, ['Builds (webhook): space', 'Builds (webhook): address', 'Builds (webhook): name, events']);
+    await w.owner.del(`/hooks/${made.id}`);
+  });
   it('tries again later when the other side is down', async () => {
     status = 500;
     await w.owner.post(`/pages/${await w.page(w.owner)}/comments`, { body: 'hello' });

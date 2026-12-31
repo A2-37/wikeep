@@ -47,7 +47,7 @@ export async function wiki(opts: Partial<Options> = {}) {
 
 const LARGE = new Set(['pages', 'texts', 'revisions', 'links', 'visits', 'files', 'comments', 'notices', 'stamps', 'activity', 'tags', 'stars', 'follows', 'reactions', 'suggestions', 'shares', 'page_people', 'page_groups']);
 /** Rare questions that are about everything there is. */
-const ABOUT_ALL = [/SELECT count\(\*\) FROM pages WHERE trashed_at IS NULL\) pages/, /^SELECT f\.id, f\.name, p\.title page FROM files/, /FROM activity a .*ORDER BY a\.id DESC LIMIT/s, /^DELETE FROM reactions WHERE user_id/, /SET actor_id = NULL/, /^SELECT detail FROM activity WHERE action = 'person.email'/, /instr\(detail, \?\)/];
+const ABOUT_ALL = [/SELECT count\(\*\) FROM pages WHERE trashed_at IS NULL\) pages/, /^SELECT f\.id, f\.name, p\.title page FROM files/, /FROM activity a .*ORDER BY a\.id DESC LIMIT/s, /^DELETE FROM reactions WHERE user_id/, /SET actor_id = NULL/, /^SELECT detail FROM activity WHERE action = 'person.email'/, /instr\(detail, \?\)/, /^SELECT coalesce\(sum\(size\), 0\) b FROM files/];
 /** Asks the database how it would answer each question it was asked, and gives back the ones that go through a large table from start to end. */
 export function wholeTables(db: Db): string[] {
   const out: string[] = [];
@@ -57,7 +57,7 @@ export function wholeTables(db: Db): string[] {
     for (const row of db.raw.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as { detail: string }[]) {
       const m = /^SCAN (\w+)(.*)/.exec(row.detail);
       // Going through an index in order is fine when only the first few rows are wanted.
-      if (m && LARGE.has(names.get(m[1]!) ?? '') && !(/USING (COVERING )?INDEX (pages_recent|pages_checks|pages_closed|pages_templates|pages_trash|links_title|notices_waiting)/.test(m[2]!))) out.push(`${sql.replace(/\s+/g, ' ').slice(0, 600)}\n  -> ${row.detail}`);
+      if (m && LARGE.has(names.get(m[1]!) ?? '') && !(/USING (COVERING )?INDEX (pages_recent|pages_checks|pages_closed|pages_templates|pages_trash|links_title|notices_waiting|revisions_loose)/.test(m[2]!))) out.push(`${sql.replace(/\s+/g, ' ').slice(0, 600)}\n  -> ${row.detail}`);
     }
   }
   return out;

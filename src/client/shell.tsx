@@ -1,14 +1,14 @@
-import { Bell, BookOpen, ChevronRight, FileText, FolderInput, HeartPulse, House, LayoutTemplate, LogOut, Lock, Ellipsis, Plus, Network, Search, Settings, Sparkles, Trash2, X } from 'lucide';
+import { ArrowDown, ArrowUp, Bell, BookOpen, ChartNoAxesColumn, ChevronRight, FileText, FolderInput, HeartPulse, House, LayoutTemplate, ListTodo, LogOut, Lock, Ellipsis, Plus, Network, Search, Settings, Sparkles, Trash2, X } from 'lucide';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { type Node, type Space, KEY, ago, api, attempt, count, go, keep, loadMe, loadTree, pagePath, set, state, t, toast, tx, use, useLoad } from './lib.ts';
+import { type Node, type Space, KEY, ago, api, attempt, count, go, keep, language, loadMe, loadTree, pagePath, set, state, t, toast, tx, use, useLoad } from './lib.ts';
 import { LockMark } from './limits.tsx';
 import { Avatar, Check, Choice, Dialog, Emoji, Field, Form, Icon, IconButton, Mark, Menu, close, confirmThen, editable, open, px } from './ui.tsx';
 
 const link = (path: string) => ({ href: path, onClick: (e: MouseEvent) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(path); } });
 export { link };
 
-export async function newPage(space: string, parent: string | null = null, extra: { title?: string; from?: string } = {}) {
-  const made = await attempt(() => api<{ id: string }>('/pages', { body: { space, parent, title: extra.title ?? 'Untitled', from: extra.from } }));
+export async function newPage(space: string, parent: string | null = null, extra: { title?: string; from?: string; fromTemplate?: boolean } = {}) {
+  const made = await attempt(() => api<{ id: string }>('/pages', { body: { space, parent, title: extra.title ?? 'Untitled', from: extra.from, ...(extra.fromTemplate ? { fromTemplate: true, locale: language, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone } : {}) } }));
   if (made) { if (parent) openBranch(parent); go(`/p/${made.id}?edit`); }
 }
 export function askTemplate(space: string, parent: string | null = null) {
@@ -17,7 +17,7 @@ export function askTemplate(space: string, parent: string | null = null) {
     return (
       <Dialog title={t('Start from a template')}>
         {data?.length === 0 && <p>{t('There are no templates yet. Open any page and choose “Use as a template” from its menu.')}</p>}
-        <div class="rows">{data?.map((p) => <button type="button" class="row" key={p.id} onClick={() => { close(); void newPage(space, parent, { title: p.title, from: p.id }); }}><Emoji icon={p.icon} fallback={<Icon i={LayoutTemplate} />} /><span>{p.title}</span></button>)}</div>
+        <div class="rows">{data?.map((p) => <button type="button" class="row" key={p.id} onClick={() => { close(); void newPage(space, parent, { title: p.title, from: p.id, fromTemplate: true }); }}><Emoji icon={p.icon} fallback={<Icon i={LayoutTemplate} />} /><span>{p.title}</span></button>)}</div>
       </Dialog>
     );
   };
@@ -49,6 +49,16 @@ export function movePage(p: { id: string; title: string }, spaceId: string) {
   };
   open(<Move />);
 }
+/** Moves a page one place up or down among the pages next to it, for people who cannot drag. */
+async function stepPage(n: Node, beside: Node[], by: -1 | 1, space: string) {
+  const at = beside.findIndex((x) => x.id === n.id);
+  const before = beside[by < 0 ? at - 1 : at + 2]?.id ?? null;
+  if ((await attempt(() => api(`/pages/${n.id}/move`, { body: { space, parent: n.parent, before } }))) === undefined) return;
+  await loadTree(space);
+  toast(t('“{0}” is now number {1} of {2}.', n.title, String(at + by + 1), String(beside.length)));
+  // Back to the button it came from, so the next step is close and the place in the list is not lost.
+  requestAnimationFrame(() => document.getElementById(`leaf-${n.id}`)?.querySelector<HTMLElement>('.leaf-tools button')?.focus());
+}
 export function trashPage(p: { id: string; title: string }) {
   void attempt(async () => {
     await api(`/pages/${p.id}`, { method: 'DELETE' });
@@ -61,9 +71,9 @@ type Kids = Map<string | null, Node[]>;
 function Branch({ nodes, parent, depth, space, canEdit, current }: { nodes: Kids; parent: string | null; depth: number; space: string; canEdit: boolean; current: string }) {
   const kids = nodes.get(parent);
   if (!kids) return null;
-  return <ul role="group">{kids.map((n) => <Leaf key={n.id} n={n} nodes={nodes} depth={depth} space={space} canEdit={canEdit} current={current} />)}</ul>;
+  return <ul role="group">{kids.map((n) => <Leaf key={n.id} n={n} beside={kids} nodes={nodes} depth={depth} space={space} canEdit={canEdit} current={current} />)}</ul>;
 }
-function Leaf({ n, nodes, depth, space, canEdit, current }: { n: Node; nodes: Kids; depth: number; space: string; canEdit: boolean; current: string }) {
+function Leaf({ n, beside, nodes, depth, space, canEdit, current }: { n: Node; beside: Node[]; nodes: Kids; depth: number; space: string; canEdit: boolean; current: string }) {
   const [over, setOver] = useState<'' | 'before' | 'in'>('');
   const has = nodes.has(n.id);
   const isOpen = opened.has(n.id);
@@ -79,7 +89,7 @@ function Leaf({ n, nodes, depth, space, canEdit, current }: { n: Node; nodes: Ki
   };
   return (
     <li>
-      <div class={`leaf ${current === n.id ? 'current' : ''} ${over ? `over-${over}` : ''}`} style={{ paddingLeft: px(6 + depth * 14) }} draggable={canEdit}
+      <div id={`leaf-${n.id}`} class={`leaf ${current === n.id ? 'current' : ''} ${over ? `over-${over}` : ''}`} style={{ paddingLeft: px(6 + depth * 14) }} draggable={canEdit}
         onDragStart={(e) => { dragging = { id: n.id, space }; e.dataTransfer!.effectAllowed = 'move'; e.dataTransfer!.setData('text/plain', n.title); }}
         onDragEnd={() => { dragging = null; }}
         onDragOver={(e) => { if (!dragging || dragging.id === n.id || !canEdit) return; e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); setOver(e.clientY - r.top < r.height * 0.3 ? 'before' : 'in'); }}
@@ -90,6 +100,8 @@ function Leaf({ n, nodes, depth, space, canEdit, current }: { n: Node; nodes: Ki
           <Menu label={t('More for {0}', n.title)} icon={Ellipsis} items={[
             { text: t('Add a page inside'), icon: Plus, run: () => void newPage(space, n.id) },
             { text: t('Add from a template'), icon: LayoutTemplate, run: () => askTemplate(space, n.id) },
+            beside[0]!.id !== n.id && { text: t('Move up'), icon: ArrowUp, run: () => void stepPage(n, beside, -1, space) },
+            beside.at(-1)!.id !== n.id && { text: t('Move down'), icon: ArrowDown, run: () => void stepPage(n, beside, 1, space) },
             { text: t('Move'), icon: FolderInput, run: () => movePage(n, space) },
             { text: t('Move to trash'), icon: Trash2, bad: true, run: () => trashPage(n) },
           ]} />
@@ -130,6 +142,7 @@ function SpaceTree({ s, current }: { s: Space; current: string }) {
           <Menu label={t('More for {0}', s.name)} icon={Ellipsis} items={[
             canEdit && { text: t('Add from a template'), icon: LayoutTemplate, run: () => askTemplate(s.id) },
             { text: t('Map of links'), icon: Network, run: () => go(`/map/${s.id}`) },
+            canEdit && { text: t('Insights'), icon: ChartNoAxesColumn, run: () => go(`/space/${s.id}/insights`) },
             { text: t('Space settings'), icon: Settings, run: () => go(`/space/${s.id}`) },
             canEdit && { text: t('Trash'), icon: Trash2, run: () => go(`/space/${s.id}/trash`) },
           ]} />
@@ -171,6 +184,7 @@ export function Sidebar() {
         <button type="button" class="side-search" onClick={openPalette}><Icon i={Search} size={16} /><span>{t('Search')}</span><kbd>{KEY} K</kbd></button>
         <a class={`side-link ${path === '/' ? 'current' : ''}`} {...link('/')}><Icon i={House} size={17} />{t('Home')}</a>
         <a class={`side-link ${path === '/care' ? 'current' : ''}`} {...link('/care')}><Icon i={HeartPulse} size={17} />{t('Needs care')}</a>
+        <a class={`side-link ${path === '/tasks' ? 'current' : ''}`} {...link('/tasks')}><Icon i={ListTodo} size={17} />{t('Tasks')}{me.tasksDue > 0 && <span class="badge">{me.tasksDue}</span>}</a>
         {me.canAsk && <a class={`side-link ${path.startsWith('/ask') ? 'current' : ''}`} {...link('/ask')}><Icon i={Sparkles} size={17} />{t('Ask')}</a>}
         <a class={`side-link ${path === '/notices' ? 'current' : ''}`} {...link('/notices')}><Icon i={Bell} size={17} />{t('Notices')}{me.unread > 0 && <span class="badge">{me.unread}</span>}</a>
         <div class="trees">
@@ -211,6 +225,8 @@ function Palette() {
     const wait = setTimeout(() => { api<Found[]>(tag ? `/search?tag=${encodeURIComponent(tag[1]!)}&q=${encodeURIComponent(tag[2]!)}` : `/search?q=${encodeURIComponent(q)}`).then((r) => { if (live) { setFound(r); setAt(0); setFailed(''); } }, (e) => live && setFailed(e.message)); }, 60);
     return () => { live = false; clearTimeout(wait); };
   }, [q]);
+  // Whoever looks after the wiki sees what people could not find, without their names. Only once the typing has stopped.
+  useEffect(() => { if (found?.length !== 0 || q.trim().length < 3) return; const wait = setTimeout(() => void api('/search/missed', { body: { q: q.trim() } }).catch(() => {}), 2000); return () => clearTimeout(wait); }, [found, q]);
   const space = state.me!.spaces.find((s) => s.level >= 2);
   const here = /^\/p\/([a-z0-9]+)/.exec(state.path)?.[1];
   const home = Object.entries(state.trees).find(([, l]) => l.some((n) => n.id === here))?.[0];
@@ -244,6 +260,7 @@ function Palette() {
 // ---------- notices ----------
 const SAY: Record<string, (who: string) => string> = {
   mention: (w) => t('{0} mentioned you', w), reply: (w) => t('{0} replied to you', w), comment: (w) => t('{0} commented', w), suggestion: (w) => t('{0} suggested an edit', w), changed: (w) => t('{0} changed a page you follow', w), due: () => t('Time to check this page is still correct'),
+  task: (w) => t('{0} gave you a task', w), taskdue: () => t('A task for you is due'), read: (w) => t('{0} asks you to read this', w),
 };
 export function Notices() {
   const unread = use((s) => s.me!.unread);
@@ -261,10 +278,12 @@ export function Notices() {
 // ---------- trash ----------
 export function Trash({ space }: { space: string }) {
   const s = use((x) => x.me!.spaces.find((y) => y.id === space));
+  const days = use((x) => x.me!.rules.trashDays);
   const { data, error, reload } = useLoad(() => api<any[]>(`/spaces/${space}/trash`), [space]);
   if (error) return <div class="sheet"><h1>{t('Trash')}</h1><p class="error">{error.message}</p></div>;
   return (
     <div class="sheet"><h1>{tx('Trash in {0}', s?.name)}</h1>
+      {days > 0 && <p class="lead">{t('Pages here are deleted for good after {0} days.', String(days))}</p>}
       {data?.length === 0 && <p class="empty">{t('The trash is empty.')}</p>}
       <div class="rows">{data?.map((p) => <div class="row" key={p.id}><Emoji icon={p.icon} fallback={<Icon i={FileText} />} /><span class="grow"><strong>{p.title}</strong><small>{t('Trashed {0}', ago(p.at))}{p.inside ? `, ${count(p.inside, 'with {0} page inside', 'with {0} pages inside')}` : ''}</small></span>
         <button type="button" onClick={async () => { await attempt(() => api(`/pages/${p.id}/restore`, { method: 'POST' }), t('Put back')); reload(); }}>{t('Put back')}</button>

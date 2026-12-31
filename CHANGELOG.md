@@ -1,6 +1,16 @@
 # Changes
 
-## Not released yet
+## 0.4.0
+
+- **Choose who can reach the wiki**, in Settings, under People: only this computer, private in your own network (`wikeep --wifi`), or public with a link that works from anywhere (`wikeep --share`). The public link needs cloudflared, a free program from Cloudflare.
+- One invite link that many people can join with
+- **Twelve looks**: light, white, sand, rose, ocean, mint, dark, black, night blue, dim, plum and forest
+- `npx @uniqueoss/wikeep` starts on older versions of Node.js too. Wikeep then gets the right one from nodejs.org for itself, once, and leaves yours alone.
+- Keys for the API can end on a date
+- People you mention while editing a comment are told about it
+- Search finds accented words however they were typed
+
+## 0.3.0
 
 **Your words are safe**
 - Fixed: a tab that lost its connection before anyone had typed could come back with the text of the page doubled
@@ -28,6 +38,28 @@
 - Forget someone who left: their name and activity go, what they wrote stays
 - Everyone can download what the wiki knows about them
 
+**Getting things done**
+- **Tasks**: write `- [ ] Book the room @Sam 2027-01-31` on any page. Sam finds it in one list with all other tasks, gets a notice, and another one when the day has come.
+- **Please read this**: ask everyone, or some people, to confirm that they read a page, and see who has. People who join later are asked too.
+- **Suggest an edit** to a page you can only read
+- **Insights** for a space: what is read, what is forgotten, and what people searched for without finding it
+- A **list of pages** inside a page, by tag, by space, or the pages inside it. It is always up to date.
+- Put a link to YouTube, Vimeo, Loom, Figma, Google Docs, Miro or CodePen on a line of its own to show it in the page. The other site hears nothing until somebody clicks.
+- **Move in from Confluence and Notion**: choose the zip they give you. Pages keep their order, links, pictures and tables.
+
+**Running it**
+- A health page says what needs a look: the disk, copies, email, encryption, search
+- Send the daily copy to Amazon S3, Cloudflare R2, Backblaze B2, MinIO and others, locked with a passphrase if you want
+- `wikeep download` brings a copy back on a new server
+- `/metrics` for Prometheus, and logs as JSON
+- When something goes wrong, people see a short code that leads to the right place in the log
+- Old versions take a small part of the room they did. Every version is still there, and the history shows all of them.
+- Delete one old version for good, for when somebody pasted a password
+- The trash can empty itself after 30 days, 90 days or a year
+- Large files over a slow connection are no longer cut off after five minutes
+- Hear about new versions, if you want to
+- A guide for running Wikeep for a team: docs/run.md
+
 **Tighter**
 - Only the owner can change the mail server and the wiki's address now. An admin could have used them to catch a link for a new password.
 - Someone who is signed out from somewhere else sees the sign-in page, not "Connection lost"
@@ -38,6 +70,7 @@
 - Mentioning @Samuel no longer tells Sam too
 - Search finds words of one or two letters quickly, which matters most in Chinese and Japanese
 - A tab that is still open after an update says so
+- Code in Go, Rust, Java, PHP, C++, and Bash has colors while you type
 
 ## 0.2.0
 

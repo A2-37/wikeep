@@ -2,6 +2,7 @@ import type { ServerResponse } from 'node:http';
 import { type Actor, Fail } from './core.ts';
 import type { Db } from './db.ts';
 import type { Readers } from './readers.ts';
+import * as report from './report.ts';
 
 export interface AskSettings { url: string; key: string; model: string }
 export const NO_ASK: AskSettings = { url: '', key: '', model: '' };
@@ -35,7 +36,7 @@ export async function ask(db: Db, readers: Readers, actor: Actor, question: stri
     });
   } catch { throw new Fail(502, 'Could not reach the AI service. Check its address in Settings.'); }
   if (!r.ok || !r.body) {
-    console.error(`AI service answered ${r.status}: ${(await r.text().catch(() => '')).slice(0, 500)}`);
+    report.problem(`AI service answered ${r.status}: ${(await r.text().catch(() => '')).slice(0, 500)}`);
     throw new Fail(502, r.status === 401 ? 'The AI service did not accept the key.' : r.status === 429 ? 'The AI service is busy or out of credit. Try again soon.' : `The AI service answered with an error (${r.status}).`);
   }
   res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });

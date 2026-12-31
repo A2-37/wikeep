@@ -6,6 +6,7 @@ import * as enc from 'lib0/encoding';
 import * as dec from 'lib0/decoding';
 import { type Access, type Actor, Fail, type PageRow, type User } from './core.ts';
 import type { Db } from './db.ts';
+import * as report from './report.ts';
 import { smallestEdit } from '../shared/text.ts';
 
 const SYNC = 0;
@@ -46,6 +47,9 @@ export class Live {
   private stopped = false;
   /** Set while changes cannot be stored, such as when the disk is full. They stay in memory and are tried again. */
   trouble: { since: number; message: string } | null = null;
+  /** How often storing worked, and how often it did not. */
+  saves = 0;
+  failures = 0;
   onSaved: OnSaved = () => {};
   onClosed: (pageId: string) => void = () => {};
   onPresence: (pageId: string) => void = () => {};
@@ -129,13 +133,14 @@ export class Live {
     try {
       this.db.tx(() => { for (const r of rooms) this.store(r); });
       for (const r of rooms) this.stored(r);
+      this.saves++;
     } catch (e) {
       // One page must never hold up the others, so try them one by one.
       let failed = rooms.length === 1 ? (e as Error) : null;
       if (!failed) for (const r of rooms) try { this.db.tx(() => this.store(r)); this.stored(r); } catch (x) { failed = x as Error; }
       if (failed) this.failed(failed);
     }
-    if (!this.dirty.size && this.trouble) { this.trouble = null; console.log('Storing changes works again.'); }
+    if (!this.dirty.size && this.trouble) { this.trouble = null; report.info('Storing changes works again.'); }
   }
   private store(room: Room, by?: By, opts: SaveOptions = { newRevision: false, note: '', typing: true }) {
     const body = room.text.toString();
@@ -155,8 +160,9 @@ export class Live {
     if (!room.peers.size && !room.inUse) this.forget(room);
   }
   private failed(e: Error) {
+    this.failures++;
     this.trouble ??= { since: Date.now(), message: e.message };
-    if (Date.now() - this.complained > 60_000) { this.complained = Date.now(); console.error(`Could not store changes to ${this.dirty.size} page(s). They are kept in memory and tried again. ${e.message}`); }
+    if (Date.now() - this.complained > 60_000) { this.complained = Date.now(); report.problem(`Could not store changes to ${this.dirty.size} page(s). They are kept in memory and tried again. ${e.message}`); }
     const m = enc.createEncoder();
     enc.writeVarUint(m, TROUBLE);
     for (const r of this.dirty) this.send(r, enc.toUint8Array(m), null);
@@ -301,7 +307,7 @@ export class Live {
     this.onPresence = () => {};
     const left = this.saveNow();
     clearTimeout(this.timer);
-    if (left) console.error(`${left} page(s) could not be stored before stopping.`);
+    if (left) report.problem(`${left} page(s) could not be stored before stopping.`);
     this.stopped = true;
     for (const room of [...this.rooms.values()]) for (const p of room.peers) p.ws.terminate();
   }

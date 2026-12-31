@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { unzipSync } from 'fflate';
 import { Fail } from './core.ts';
 import type { Db } from './db.ts';
+import * as report from './report.ts';
 
 export interface Plugin { id: string; name: string; about: string; version: string; author: string; included: boolean; on: boolean; hash: string; css: boolean }
 const ID = /^[a-z0-9][a-z0-9-]{1,40}$/;
@@ -26,7 +27,7 @@ export class Plugins {
           const css = existsSync(join(dir, 'style.css'));
           const hash = createHash('sha256').update(readFileSync(join(dir, 'client.js'))).update(css ? readFileSync(join(dir, 'style.css')) : '').digest('hex').slice(0, 12);
           this.found.set(id, { dir, plugin: { id, name: String(j.name ?? id).slice(0, 60), about: String(j.about ?? '').slice(0, 200), version: String(j.version ?? '').slice(0, 20), author: String(j.author ?? '').slice(0, 60), included, hash, css } });
-        } catch (e) { console.error(`Skipped the plugin in ${dir}: ${(e as Error).message}`); }
+        } catch (e) { report.problem(`Skipped the plugin in ${dir}: ${(e as Error).message}`); }
       }
     }
   }

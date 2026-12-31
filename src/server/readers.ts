@@ -4,6 +4,7 @@ import { Worker } from 'node:worker_threads';
 import { type Actor, Fail } from './core.ts';
 import type { Db } from './db.ts';
 import type { Pages } from './pages.ts';
+import * as report from './report.ts';
 
 type Question = 'search' | 'related' | 'care' | 'map';
 interface Waiting { done: (v: any) => void; fail: (e: Error) => void; timer: NodeJS.Timeout }
@@ -33,7 +34,7 @@ export class Readers {
     if (!this.file || (!this.worker && this.average < SLOW)) return this.here(what, args);
     try { return await this.there(what, args); } catch (e) {
       if (e instanceof Fail || this.stopped) throw e;
-      console.error(`The reading thread stopped: ${(e as Error).message}. Answering without it.`);
+      report.problem(`The reading thread stopped: ${(e as Error).message}. Answering without it.`);
       return this.here(what, args);
     }
   }

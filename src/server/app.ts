@@ -11,6 +11,7 @@ import { Access, type Actor, Fail, People, type Rules, checkPassword, goodEmail,
 import { type Db, newId } from './db.ts';
 import { join as joinPath } from 'node:path';
 import { type AskSettings, NO_ASK, ask } from './ask.ts';
+import { type Away, NO_AWAY, awayFromEnv } from './away.ts';
 import { Copies } from './copies.ts';
 import { Files, byteRange, exportSpace, importZip, store } from './files.ts';
 import { Live } from './live.ts';
@@ -19,6 +20,12 @@ import { Events } from './events.ts';
 import { Pages, Ready } from './pages.ts';
 import { Readers } from './readers.ts';
 import { Scim } from './scim.ts';
+import { Network } from './network.ts';
+import { Tunnel } from './tunnel.ts';
+import { Work } from './work.ts';
+import { Health } from './health.ts';
+import { Metrics } from './metrics.ts';
+import * as report from './report.ts';
 import { HOOK_EVENTS, Hooks, Mail, type MailSettings, NO_MAIL, mailNotices, message, slackCommand } from './outgoing.ts';
 import { Plugins } from './plugins.ts';
 import { type Directory, NO_DIRECTORY, type Provider, SignOn, askDirectory, checkSecondStep, newRecoveryCodes, newTotpSecret, totpCode, welcome } from './signin.ts';
@@ -32,12 +39,19 @@ export interface Options {
   version: string;
   /** The address people use, such as https://wiki.example.com. Needed behind a proxy. */
   publicUrl?: string;
+  tunnel?: Tunnel;
+  /** Finds the addresses of this computer in its network. */
+  nearby?: () => string[];
   trustProxy?: boolean;
   maxUploadMb?: number;
   /** The program itself, which makes full copies in a process of its own. */
   program?: string;
   /** The thread that answers heavy questions. */
   reader?: URL;
+  /** Whoever knows this may read /metrics. Without it there is nothing there. */
+  metricsKey?: string;
+  /** Writes a line to the log for every request. */
+  logRequests?: boolean;
 }
 interface Ctx { req: IncomingMessage; res: ServerResponse; url: URL; p: string[]; actor: Actor; ip: string; base: string }
 type Handler = (c: Ctx) => unknown | Promise<unknown>;
@@ -46,13 +60,14 @@ const DAY = 86_400_000;
 const KEY_PACE = 1200;
 const MAX_IMPORT = 4 * 1024 * 1024 * 1024;
 const COOKIE = 'wikeep';
-const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' https:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' https:; font-src 'self' data:; connect-src 'self'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com https://www.loom.com https://www.figma.com https://docs.google.com https://miro.com https://codepen.io; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 export function createApp(db: Db, opts: Options) {
   const access = new Access(db);
   const people = new People(db);
   const live = new Live(db, access);
   const pages = new Pages(db, access, live);
+  const work = new Work(db, access, pages, people);
   const files = new Files(db, access);
   const readers = new Readers(pages, db, opts.reader);
   const mcp = new Mcp(db, access, pages, live, readers, opts.version);
@@ -63,11 +78,15 @@ export function createApp(db: Db, opts: Options) {
   /** The address used in emails and chat messages. Only the owner can set it, because links for a new password start with it.
    *  The address in the owner's own browser is a good first guess. They can change it in Settings. */
   const noteAddress = (c: Ctx) => { if (c.req.headers.origin && !opts.publicUrl && !db.setting('base') && (!c.actor || c.actor.user.role === 'owner')) db.setSetting('base', new URL(c.base).origin); };
-  const home = () => (opts.publicUrl ?? db.setting('base') ?? 'http://localhost:4600').replace(/\/+$/, '');
+  const tunnel = opts.tunnel ?? new Tunnel();
+  const HERE = /^http:\/\/(localhost|127\.|\[::1\])/;
+  const home = () => { const set = opts.publicUrl ?? db.setting('base') ?? 'http://localhost:4600'; return (tunnel.address || (HERE.test(set) && network.address) || set).replace(/\/+$/, ''); };
   const hooks = new Hooks(db, home);
   pages.happened = (...a) => hooks.happened(...a);
   const maxUpload = (opts.maxUploadMb ?? 50) * 1024 * 1024;
   const copies = new Copies(db, opts.program);
+  const metrics = new Metrics();
+  const health = new Health({ db, live, copies, mail, metrics, version: opts.version, home, trustProxy: !!opts.trustProxy });
   /** For things that are on their way in. Whatever a crash left there is of no use. */
   const waiting = join(db.dir, 'tmp');
   rmSync(waiting, { recursive: true, force: true });
@@ -91,18 +110,25 @@ export function createApp(db: Db, opts: Options) {
     const t = setInterval(() => {
       if (busy) return;
       busy = true;
-      void (async () => run())().catch((e) => console.error(`${what} did not work this time: ${(e as Error).message}`)).finally(() => { busy = false; });
+      void (async () => run())().catch((e) => report.problem(`${what} did not work this time: ${(e as Error).message}`)).finally(() => { busy = false; });
     }, ms);
     t.unref();
     return t;
   };
   const timers = [
     every(3_600_000, 'Reminding people about checks', () => pages.remind()),
+    every(20_000, 'Telling people about tasks', () => work.tell()),
     every(20_000, 'Sending messages', () => Promise.all([hooks.flush(), mailNotices(db, pages, people, mail, home())])),
     every(1_800_000, 'The daily copy', () => copies.daily()),
-    every(6 * 3_600_000, 'Tidying up', () => { db.raw.exec('PRAGMA optimize'); files.remove(files.check().spare); }),
+    every(6 * 3_600_000, 'Tidying up', async () => {
+      db.raw.exec('PRAGMA optimize');
+      if (people.rules.trashDays) files.remove(pages.emptyTrash(people.rules.trashDays));
+      files.remove(files.check().spare);
+      await pages.versions.pack();
+    }),
+    every(DAY, 'Looking for a newer version', () => health.askForUpdate()),
   ];
-  const firstReminder = setTimeout(() => { try { pages.remind(); } catch (e) { console.error(e); } }, 5_000);
+  const firstReminder = setTimeout(() => { try { pages.remind(); } catch (e) { report.problem('Reminding people about checks did not work.', e); } }, 5_000);
   firstReminder.unref();
 
   // ---------- long jobs, such as an import ----------
@@ -112,7 +138,7 @@ export function createApp(db: Db, opts: Options) {
     for (const [k, j] of jobs) if (j.ended && Date.now() - j.ended > 3_600_000) jobs.delete(k);
     const job: Job = { id: newId(16), user, done: 0, total: 0, wait: Promise.resolve() };
     job.wait = run((done, total) => { job.done = Math.round(done); job.total = total; }).then((r) => { job.result = r; return r; }, (e) => {
-      if (!(e instanceof Fail)) console.error(e);
+      if (!(e instanceof Fail)) report.problem('A long job did not work.', e);
       job.error = e instanceof Fail ? e.message : 'Something went wrong on the server. The details are in its log.';
       throw e;
     }).finally(() => { job.ended = Date.now(); });
@@ -158,9 +184,13 @@ export function createApp(db: Db, opts: Options) {
     return v;
   };
   const cookies = (req: IncomingMessage) => Object.fromEntries((req.headers.cookie ?? '').split(/;\s*/).filter(Boolean).map((c) => { const i = c.indexOf('='); return [c.slice(0, i), c.slice(i + 1)]; }));
-  const isHttps = (req: IncomingMessage) => opts.publicUrl?.startsWith('https:') || (opts.trustProxy && String(req.headers['x-forwarded-proto']).split(',')[0] === 'https');
+  /** Whether this came in over the link for the internet. Only cloudflared on this computer can say so. */
+  const fromAfar = (req: IncomingMessage) => !!tunnel.address && req.headers.host === new URL(tunnel.address).host && /^(::ffff:)?127\.|^::1$/.test(req.socket.remoteAddress ?? '');
+  /** The address to put in a link for someone else. "localhost" would only work on this computer. */
+  const outside = (c: Ctx) => tunnel.address || (HERE.test(c.base) && network.address) || c.base;
+  const isHttps = (req: IncomingMessage) => fromAfar(req) || opts.publicUrl?.startsWith('https:') || (opts.trustProxy && String(req.headers['x-forwarded-proto']).split(',')[0] === 'https');
   const setCookie = (c: Ctx, name: string, value: string, days: number) => c.res.appendHeader('set-cookie', `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.round(days * 86400)}${isHttps(c.req) ? '; Secure' : ''}`);
-  const baseUrl = (req: IncomingMessage) => opts.publicUrl?.replace(/\/+$/, '') ?? `${isHttps(req) ? 'https' : 'http'}://${req.headers.host ?? 'localhost'}`;
+  const baseUrl = (req: IncomingMessage) => fromAfar(req) ? tunnel.address : opts.publicUrl?.replace(/\/+$/, '') ?? `${isHttps(req) ? 'https' : 'http'}://${req.headers.host ?? 'localhost'}`;
   const sameSite = (req: IncomingMessage) => {
     const origin = req.headers.origin;
     if (!origin) return req.headers['sec-fetch-site'] === undefined || ['same-origin', 'none'].includes(String(req.headers['sec-fetch-site']));
@@ -197,11 +227,16 @@ export function createApp(db: Db, opts: Options) {
   // HEAD gets the answer of GET without the body. Not here, because asking for these does something
   // (starts or ends a sign-in, remembers a visit, writes in the log) or gives an answer that never ends.
   const GET_ONLY = new Set(['/api/sso/:id', '/api/sso/:id/back', '/api/pages/:id', '/api/spaces/:id/export', '/api/stream']);
-  const routes: { method: string; head: boolean; test: RegExp; open: boolean; run: Handler }[] = [];
-  const on = (method: string, path: string, run: Handler, open = false) => routes.push({ method, head: method === 'GET' && !GET_ONLY.has(path), test: new RegExp(`^${path.replace(/:\w+/g, '([A-Za-z0-9_-]+)')}$`), open, run });
+  const routes: { method: string; path: string; head: boolean; test: RegExp; open: boolean; run: Handler }[] = [];
+  const on = (method: string, path: string, run: Handler, open = false) => routes.push({ method, path, head: method === 'GET' && !GET_ONLY.has(path), test: new RegExp(`^${path.replace(/:\w+/g, '([A-Za-z0-9_-]+)')}$`), open, run });
   const anyone = (method: string, path: string, run: Handler) => on(method, path, run, true);
 
   anyone('GET', '/healthz', () => { db.get('SELECT 1'); return live.trouble ? { ok: true, saving: false } : { ok: true }; });
+  if (opts.metricsKey) anyone('GET', '/metrics', (c) => {
+    const given = /^Bearer (\S+)$/i.exec(c.req.headers.authorization ?? '')?.[1] ?? '';
+    if (!timingSafeEqual(Buffer.from(sha(given)), Buffer.from(sha(opts.metricsKey!)))) { limit(`metrics:${c.ip}`, 100); throw new Fail(401, 'The key is missing or wrong.'); }
+    c.res.writeHead(200, { 'content-type': 'text/plain; version=0.0.4; charset=utf-8', 'cache-control': 'no-store' }).end(metrics.text(health.readings()));
+  });
 
   anyone('GET', '/api/me', (c) => {
     if (empty()) return { setup: true };
@@ -212,9 +247,9 @@ export function createApp(db: Db, opts: Options) {
     return {
       team, version: opts.version, user: { ...a.user, disabled: undefined, ...mine(a.user.id), byPassword: a.way === 'password' || a.way === 'directory' }, base: baseUrl(c.req), maxUpload, ...look(), canAsk: !!db.json('ask', NO_ASK).model, canMail: mail.on,
       spaces: db.all<any>('SELECT id, name, icon, about, private, team_role FROM spaces ORDER BY position, name').filter((s) => levels.has(s.id)).map((s) => ({ id: s.id, name: s.name, icon: s.icon, about: s.about, private: !!s.private, teamRole: s.team_role, level: levels.get(s.id) })),
-      unread: db.get<{ c: number }>('SELECT count(*) c FROM notices WHERE user_id = ? AND read = 0', a.user.id)!.c,
-      ...(mustTwoStep(a) ? { mustTwoStep: true, spaces: [], unread: 0 } : {}),
-      rules: { publicLinks: people.rules.publicLinks, canMakeSpaces: mayMakeSpaces(a), exports: people.rules.exports },
+      unread: db.get<{ c: number }>('SELECT count(*) c FROM notices WHERE user_id = ? AND read = 0', a.user.id)!.c, tasksDue: work.due(a.user),
+      ...(mustTwoStep(a) ? { mustTwoStep: true, spaces: [], unread: 0, tasksDue: 0 } : {}),
+      rules: { publicLinks: people.rules.publicLinks, canMakeSpaces: mayMakeSpaces(a), exports: people.rules.exports, trashDays: people.rules.trashDays },
     };
   });
 
@@ -260,7 +295,7 @@ export function createApp(db: Db, opts: Options) {
     const d = directory();
     if (!user && d.on) {
       let found = null;
-      try { found = await askDirectory(d, name, password); } catch (e) { if (e instanceof Fail) throw e; console.error(`The company directory did not answer: ${(e as Error).message}`); throw new Fail(502, 'The company directory is not answering. Try again soon.'); }
+      try { found = await askDirectory(d, name, password); } catch (e) { if (e instanceof Fail) throw e; report.problem(`The company directory did not answer: ${(e as Error).message}`); throw new Fail(502, 'The company directory is not answering. Try again soon.'); }
       if (found) { user = welcome(db, people, found, { join: d.join, domains: [], name: 'the company directory' }, null, c.ip); way = 'directory'; if (found.groups) keepGroups(db, user.id, 'directory', found.groups); }
     }
     if (!user) { log(db, null, 'login.failed', name, c.ip); throw new Fail(401, d.on ? 'That name and password do not match.' : 'That email and password do not match.'); }
@@ -279,7 +314,7 @@ export function createApp(db: Db, opts: Options) {
   // single sign-on
   const back = (c: Ctx, id: string) => `${c.base}/api/sso/${id}/back`;
   const problem = (c: Ctx, e: unknown) => {
-    if (!(e instanceof Fail)) console.error(`Single sign-on failed: ${(e as Error).message}`);
+    if (!(e instanceof Fail)) report.problem(`Single sign-on failed: ${(e as Error).message}`);
     c.res.appendHeader('set-cookie', `wk_say=${encodeURIComponent(e instanceof Fail ? e.message : 'Signing in did not work. The details are in the server log.')}; Path=/; SameSite=Lax; Max-Age=60`);
     c.res.writeHead(302, { location: '/' }).end();
   };
@@ -321,7 +356,7 @@ export function createApp(db: Db, opts: Options) {
       db.run('DELETE FROM resets WHERE user_id = ? OR expires_at < ?', u.id, Date.now());
       db.run('INSERT INTO resets (hash, user_id, expires_at) VALUES (?, ?, ?)', sha(token), u.id, Date.now() + 3_600_000);
       // Not awaited, so the reply takes the same time whether or not the account exists.
-      void mail.send(u.email, 'Set a new password', [`Hello ${u.name},`, `Someone asked to set a new password for your account on ${db.setting('team')}.`, 'If it was not you, ignore this email. Nothing has changed.'], { text: 'Set a new password', url: `${home()}/reset/${token}` }, 'This link works once, for one hour.').catch((e) => console.error(`Could not send a password email: ${e.message}`));
+      void mail.send(u.email, 'Set a new password', [`Hello ${u.name},`, `Someone asked to set a new password for your account on ${db.setting('team')}.`, 'If it was not you, ignore this email. Nothing has changed.'], { text: 'Set a new password', url: `${home()}/reset/${token}` }, 'This link works once, for one hour.').catch((e) => report.problem(`Could not send a password email: ${e.message}`));
     }
     return { ok: true };
   });
@@ -365,7 +400,7 @@ export function createApp(db: Db, opts: Options) {
     if (!them || them.disabled) throw new Fail(404, 'This link has expired or was already used. Ask for a new one.');
     readdress(db, them, r.email, { user: them }, c.ip);
     // The old address hears about it, in case it was somebody else.
-    if (mail.on) void mail.send(them.email, 'Your address was changed', [`Hello ${them.name},`, `Your account on ${db.setting('team')} now uses ${r.email}.`, 'If it was not you, tell an admin right away.']).catch((e) => console.error(`Could not email ${them.email}: ${e.message}`));
+    if (mail.on) void mail.send(them.email, 'Your address was changed', [`Hello ${them.name},`, `Your account on ${db.setting('team')} now uses ${r.email}.`, 'If it was not you, tell an admin right away.']).catch((e) => report.problem(`Could not email ${them.email}: ${e.message}`));
     pages.emit({ type: 'spaces' });
     return { email: r.email };
   });
@@ -380,7 +415,7 @@ export function createApp(db: Db, opts: Options) {
   });
 
   const invite = (token: string) => {
-    const i = db.get<any>('SELECT i.id, i.role, u.name by_name FROM invites i JOIN users u ON u.id = i.created_by WHERE i.hash = ? AND i.expires_at > ?', sha(token), Date.now());
+    const i = db.get<any>('SELECT i.id, i.role, i.many, u.name by_name FROM invites i JOIN users u ON u.id = i.created_by WHERE i.hash = ? AND i.expires_at > ?', sha(token), Date.now());
     if (!i) throw new Fail(404, 'This invite has expired or was already used. Ask for a new one.');
     return i;
   };
@@ -394,7 +429,7 @@ export function createApp(db: Db, opts: Options) {
     const user = db.tx(() => {
       const i = invite(c.p[0]!);
       const u = people.add(email, name, password, i.role);
-      db.run('DELETE FROM invites WHERE id = ?', i.id);
+      if (!i.many) db.run('DELETE FROM invites WHERE id = ?', i.id);
       return u;
     });
     log(db, { user }, 'person.joined', user.email, c.ip);
@@ -545,22 +580,52 @@ export function createApp(db: Db, opts: Options) {
     pages.emit({ type: 'spaces' });
     return { ok: true };
   });
-  on('GET', '/api/invites', (c) => { access.admin(c.actor); return db.all('SELECT i.id, i.role, i.created_at at, i.expires_at expires, u.name by FROM invites i JOIN users u ON u.id = i.created_by WHERE i.expires_at > ? ORDER BY i.created_at DESC', Date.now()); });
+  on('GET', '/api/invites', (c) => { access.admin(c.actor); return db.all('SELECT i.id, i.role, i.many, i.created_at at, i.expires_at expires, u.name by FROM invites i JOIN users u ON u.id = i.created_by WHERE i.expires_at > ? ORDER BY i.created_at DESC', Date.now()); });
   on('POST', '/api/invites', async (c) => {
     access.admin(c.actor);
     const b = await json(c);
     if (!['admin', 'member', 'guest'].includes(b.role)) throw new Fail(400, 'Choose admin, member or guest.');
     if (b.role === 'admin' && c.actor.user.role !== 'owner') throw new Fail(403, 'Only the owner can add or remove admins.');
-    const token = secret();
-    db.run('INSERT INTO invites VALUES (?, ?, ?, ?, ?, ?)', newId(), sha(token), b.role, c.actor.user.id, Date.now(), Date.now() + 7 * DAY);
     const email = b.email ? goodEmail(b.email) : '';
-    if (email) await mail.send(email, `Join ${db.setting('team')}`, [`${c.actor.user.name} invited you to ${db.setting('team')}, the team wiki.`], { text: 'Join', url: `${home()}/join/${token}` }, 'This link works once, for 7 days.').catch((e) => { console.error(`Could not send an invite: ${e.message}`); throw new Fail(502, 'The email could not be sent. Check the email settings, or send the link yourself.'); });
-    log(db, c.actor, 'invite.created', `${b.role} ${email}`.trim(), c.ip);
-    return { link: `${c.base}/join/${token}`, sent: email };
+    const many = flag(b.many) && !email;
+    if (many && b.role === 'admin') throw new Fail(400, 'Admins are invited one by one.');
+    const token = secret();
+    db.run('INSERT INTO invites (id, hash, role, created_by, created_at, expires_at, many) VALUES (?, ?, ?, ?, ?, ?, ?)', newId(), sha(token), b.role, c.actor.user.id, Date.now(), Date.now() + 7 * DAY, many ? 1 : 0);
+    if (email) await mail.send(email, `Join ${db.setting('team')}`, [`${c.actor.user.name} invited you to ${db.setting('team')}, the team wiki.`], { text: 'Join', url: `${home()}/join/${token}` }, 'This link works once, for 7 days.').catch((e) => { report.problem(`Could not send an invite: ${e.message}`); throw new Fail(502, 'The email could not be sent. Check the email settings, or send the link yourself.'); });
+    log(db, c.actor, 'invite.created', `${b.role} ${many ? '(many people)' : email}`.trim(), c.ip);
+    return { link: `${outside(c)}/join/${token}`, sent: email };
   });
   on('DELETE', '/api/invites/:id', (c) => { access.admin(c.actor); db.run('DELETE FROM invites WHERE id = ?', c.p[0]!); return { ok: true }; });
   on('PATCH', '/api/team', async (c) => { access.admin(c.actor); db.setSetting('team', goodText((await json(c)).name, 'Team name', 60)); return { ok: true }; });
-  on('GET', '/api/activity', (c) => { access.admin(c.actor); return db.all('SELECT a.at, a.action, a.detail, a.ip, u.name who FROM activity a LEFT JOIN users u ON u.id = a.user_id ORDER BY a.id DESC LIMIT 300'); });
+  /** The activity list, newest first. `who`, `action`, `from` and `to` limit it, and `before` goes on after the last entry someone has. */
+  const activity = (q: URLSearchParams, max: number, before = Number(q.get('before')) || 0) => {
+    const limits: [string, string | number][] = [];
+    if (before) limits.push(['a.id < ?', before]);
+    if (q.get('who')) limits.push(['a.user_id = ?', q.get('who')!]);
+    if (q.get('action')) limits.push(['a.action = ?', q.get('action')!]);
+    if (Number(q.get('from'))) limits.push(['a.at >= ?', Number(q.get('from'))]);
+    if (Number(q.get('to'))) limits.push(['a.at < ?', Number(q.get('to'))]);
+    const where = limits.length ? `WHERE ${limits.map(([sql]) => sql).join(' AND ')}` : '';
+    return db.all<{ id: number; at: number; action: string; detail: string; ip: string; who: string | null }>(`SELECT a.id, a.at, a.action, a.detail, a.ip, u.name who FROM activity a LEFT JOIN users u ON u.id = a.user_id ${where} ORDER BY a.id DESC LIMIT ?`, ...limits.map(([, value]) => value), max);
+  };
+  on('GET', '/api/activity', (c) => { access.admin(c.actor); return activity(c.url.searchParams, 300); });
+  on('GET', '/api/activity/csv', async (c) => {
+    access.admin(c.actor);
+    // A spreadsheet runs a cell that starts with one of these as a formula. A mark in front makes it text.
+    const cell = (v: string) => `"${(/^\s*[=+\-@]/.test(v) ? `'${v}` : v).replace(/"/g, '""')}"`;
+    c.res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'cache-control': 'no-store', 'content-disposition': 'attachment; filename="activity.csv"' });
+    c.res.write('\ufeffWhen,Who,What,Details,Address\r\n');
+    let before = 0;
+    for (;;) {
+      const rows = activity(c.url.searchParams, 1000, before);
+      if (!rows.length || c.res.destroyed) break;
+      before = rows.at(-1)!.id;
+      const more = c.res.write(rows.map((r) => `${[new Date(r.at).toISOString(), r.who ?? '', r.action, r.detail, r.ip].map(cell).join(',')}\r\n`).join(''));
+      // Others get a turn between two parts, and a slow reader is waited for.
+      await new Promise<void>((done) => { if (more) setImmediate(done); else { const on = () => { c.res.off('drain', on); c.res.off('close', on); done(); }; c.res.on('drain', on); c.res.on('close', on); } });
+    }
+    c.res.end();
+  });
 
   // groups
   on('GET', '/api/groups', (c) => {
@@ -594,15 +659,19 @@ export function createApp(db: Db, opts: Options) {
   });
 
   // access keys
-  on('GET', '/api/keys', (c) => { full(c.actor); return db.all('SELECT id, name, scope, created_at at, used_at used FROM tokens WHERE user_id = ? ORDER BY created_at DESC', c.actor.user.id); });
+  on('GET', '/api/keys', (c) => { full(c.actor); return db.all('SELECT id, name, scope, created_at at, used_at used, expires_at ends FROM tokens WHERE user_id = ? ORDER BY created_at DESC', c.actor.user.id); });
   on('POST', '/api/keys', async (c) => {
     full(c.actor);
     const b = await json(c);
     if (!['read', 'suggest', 'write'].includes(b.scope)) throw new Fail(400, 'Choose what the key may do.');
+    const days = b.days ?? null;
+    if (days !== null && !(Number.isInteger(days) && days >= 1 && days <= 3650)) throw new Fail(400, 'Choose between 1 and 3650 days.');
     const key = secret('wk_');
-    db.run('INSERT INTO tokens (id, user_id, name, hash, scope, created_at) VALUES (?, ?, ?, ?, ?, ?)', newId(), c.actor.user.id, goodText(b.name, 'Name', 60), sha(key), b.scope, Date.now());
-    log(db, c.actor, 'key.created', `${b.name} (${b.scope})`, c.ip);
-    return { key };
+    const now = Date.now();
+    const ends = days === null ? null : now + days * DAY;
+    db.run('INSERT INTO tokens (id, user_id, name, hash, scope, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)', newId(), c.actor.user.id, goodText(b.name, 'Name', 60), sha(key), b.scope, now, ends);
+    log(db, c.actor, 'key.created', `${b.name} (${b.scope}${ends ? `, ends ${new Date(ends).toISOString().slice(0, 10)}` : ''})`, c.ip);
+    return { key, ends };
   });
   on('DELETE', '/api/keys/:id', (c) => { full(c.actor); db.run('DELETE FROM tokens WHERE id = ? AND user_id = ?', c.p[0]!, c.actor.user.id); log(db, c.actor, 'key.removed', '', c.ip); return { ok: true }; });
 
@@ -738,13 +807,13 @@ export function createApp(db: Db, opts: Options) {
   });
 
   // pages
-  on('POST', '/api/pages', async (c) => { const b = await json(c); return { id: pages.create(c.actor, { space: String(b.space ?? ''), parent: b.parent, title: b.title, body: typeof b.body === 'string' ? b.body : '', icon: typeof b.icon === 'string' ? b.icon : '', from: b.from }) }; });
+  on('POST', '/api/pages', async (c) => { const b = await json(c); return { id: pages.create(c.actor, { space: String(b.space ?? ''), parent: b.parent, title: b.title, body: typeof b.body === 'string' ? b.body : '', icon: typeof b.icon === 'string' ? b.icon : '', from: b.from, fromTemplate: b.fromTemplate === true, locale: typeof b.locale === 'string' ? b.locale.slice(0, 35) : undefined, timeZone: typeof b.timeZone === 'string' ? b.timeZone.slice(0, 64) : undefined, files: (page, body) => files.copyInto(c.actor, page, body) }) }; });
   on('GET', '/api/pages/:id', (c) => { const p = pages.read(c.actor, c.p[0]!); if (c.actor.via === 'web' && !p.trashedAt) pages.visited(c.actor, p.id); return p; });
   on('PATCH', '/api/pages/:id', async (c) => { pages.details(c.actor, c.p[0]!, await json(c)); return { ok: true }; });
   on('PUT', '/api/pages/:id/body', async (c) => { const b = await json(c); if (typeof b.body !== 'string') throw new Fail(400, 'Send the page text as "body".'); pages.write(c.actor, c.p[0]!, () => b.body, typeof b.note === 'string' ? b.note.slice(0, 500) : ''); return { ok: true }; });
   on('POST', '/api/pages/:id/task', async (c) => {
     const b = await json(c);
-    pages.write(c.actor, c.p[0]!, (now) => { const next = setTask(now, Number(b.index), flag(b.on)); if (next === null) throw new Fail(409, 'The page has changed since you opened it. Try again.'); return next; });
+    pages.write(c.actor, c.p[0]!, (now) => { const next = setTask(now, Number(b.index), flag(b.on), typeof b.text === 'string' ? b.text : undefined); if (next === null) throw new Fail(409, 'The page has changed since you opened it. Try again.'); return next; });
     return { ok: true };
   });
   on('POST', '/api/pages/:id/move', async (c) => { const b = await json(c); pages.move(c.actor, c.p[0]!, { space: b.space, parent: b.parent ?? null, before: b.before ?? null }); return { ok: true }; });
@@ -765,9 +834,10 @@ export function createApp(db: Db, opts: Options) {
     return { ok: true };
   });
   on('GET', '/api/pages/:id/branch', (c) => pages.branch(c.actor, c.p[0]!, c.url.searchParams.get('below') === '1'));
-  on('GET', '/api/pages/:id/history', (c) => pages.history(c.actor, c.p[0]!));
+  on('GET', '/api/pages/:id/history', (c) => pages.history(c.actor, c.p[0]!, Number(c.url.searchParams.get('before')) || undefined));
   on('GET', '/api/pages/:id/history/:rev', (c) => pages.version(c.actor, c.p[0]!, Number(c.p[1])));
   on('POST', '/api/pages/:id/history/:rev', (c) => { pages.goBack(c.actor, c.p[0]!, Number(c.p[1])); return { ok: true }; });
+  on('DELETE', '/api/pages/:id/history/:rev', (c) => { full(c.actor); pages.dropVersion(c.actor, c.p[0]!, Number(c.p[1])); return { ok: true }; });
   on('POST', '/api/pages/:id/files', async (c) => {
     const f = await files.receive(c.actor, c.p[0]!, c.url.searchParams.get('name') ?? 'file', c.req, maxUpload);
     pages.finder.now(c.p[0]!);
@@ -791,22 +861,52 @@ export function createApp(db: Db, opts: Options) {
 
   // chat apps and webhooks
   on('GET', '/api/hooks', (c) => { access.admin(c.actor); return db.all<any>('SELECT h.id, h.kind, h.name, h.events, h.last_at at, h.last_result result, h.space_id space, s.name space_name, s.private FROM hooks h LEFT JOIN spaces s ON s.id = h.space_id ORDER BY h.created_at').map((h) => ({ ...h, space_name: h.private && !access.space(c.actor.user, h.space) ? 'A private space' : h.space_name, events: h.events.split(',') })); });
+  const hookUrl = (given: unknown): string => {
+    let url: URL;
+    try { url = new URL(String(given)); } catch { throw new Fail(400, 'That address does not look right.'); }
+    if (!/^https?:$/.test(url.protocol)) throw new Fail(400, 'That address does not look right.');
+    return url.href;
+  };
+  const hookEvents = (given: unknown): string => {
+    const events = HOOK_EVENTS.filter((e) => Array.isArray(given) && given.includes(e));
+    if (!events.length) throw new Fail(400, 'Choose at least one thing to send.');
+    return events.join(',');
+  };
   on('POST', '/api/hooks', async (c) => {
     access.admin(c.actor);
     noteAddress(c);
     const b = await json(c);
     if (!['slack', 'mattermost', 'discord', 'teams', 'webhook'].includes(b.kind)) throw new Fail(400, 'Choose where to send messages.');
-    let url: URL;
-    try { url = new URL(String(b.url)); } catch { throw new Fail(400, 'That address does not look right.'); }
-    if (!/^https?:$/.test(url.protocol)) throw new Fail(400, 'That address does not look right.');
-    const events = (Array.isArray(b.events) ? b.events : []).filter((e: any) => HOOK_EVENTS.includes(e));
-    if (!events.length) throw new Fail(400, 'Choose at least one thing to send.');
+    const url = hookUrl(b.url);
+    const events = hookEvents(b.events);
     if (b.space) access.needSpace(c.actor, b.space, 3);
     const key = b.kind === 'webhook' ? secret('whsec_') : '';
     const id = newId();
-    db.run('INSERT INTO hooks (id, kind, name, url, secret, space_id, events, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', id, b.kind, goodText(b.name, 'Name', 60), url.href, key, b.space || null, events.join(','), Date.now());
+    db.run('INSERT INTO hooks (id, kind, name, url, secret, space_id, events, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', id, b.kind, goodText(b.name, 'Name', 60), url, key, b.space || null, events, Date.now());
     log(db, c.actor, 'hook.created', `${b.name} (${b.kind})`, c.ip);
     return { id, secret: key };
+  });
+  on('PATCH', '/api/hooks/:id', async (c) => {
+    access.admin(c.actor);
+    const b = await json(c);
+    const h = db.get<any>('SELECT id, kind, name, url, space_id, events FROM hooks WHERE id = ?', c.p[0]!);
+    if (!h) throw notFound('That');
+    // Otherwise an admin could send the news of a private space to an address of their own.
+    if (h.space_id && access.space(c.actor.user, h.space_id) < 3) throw new Fail(403, 'This connection is about a space that you do not manage. Ask someone who does.');
+    const next = {
+      name: b.name === undefined ? h.name : goodText(b.name, 'Name', 60),
+      events: b.events === undefined ? h.events : hookEvents(b.events),
+      space: b.space === undefined ? h.space_id : b.space || null,
+      url: b.url ? hookUrl(b.url) : h.url,
+    };
+    if (next.space && next.space !== h.space_id) access.needSpace(c.actor, next.space, 3);
+    const changed = [next.name !== h.name && 'name', next.events !== h.events && 'events', next.space !== h.space_id && 'space', next.url !== h.url && 'address'].filter(Boolean);
+    if (!changed.length) return { ok: true };
+    db.run('UPDATE hooks SET name = ?, events = ?, space_id = ?, url = ? WHERE id = ?', next.name, next.events, next.space, next.url, h.id);
+    // What the old address answered says nothing about the new one.
+    if (next.url !== h.url) db.run("UPDATE hooks SET last_at = NULL, last_result = '' WHERE id = ?", h.id);
+    log(db, c.actor, 'hook.changed', `${next.name} (${h.kind}): ${changed.join(', ')}`, c.ip);
+    return { ok: true };
   });
   on('POST', '/api/hooks/:id/test', async (c) => {
     access.admin(c.actor);
@@ -822,17 +922,39 @@ export function createApp(db: Db, opts: Options) {
   anyone('POST', '/api/slack/command', async (c) => { limit(`slack:${c.ip}`, 600); return slackCommand(readers, db.setting('slackSecret') ?? '', c.req.headers, (await read(c.req, 100_000)).toString('utf8'), home()); });
 
   // running the wiki
-  const hidden = (o: any, key: string) => ({ ...o, [key]: undefined, [`${key}Set`]: !!o[key] });
+  const hidden = (o: any, ...keys: string[]) => ({ ...o, ...Object.fromEntries(keys.flatMap((k) => [[k, undefined], [`${k}Set`, !!o[k]]])) });
   on('GET', '/api/admin', (c) => {
     access.admin(c.actor);
     const isOwner = c.actor.user.role === 'owner';
     return {
-      copies: { ...copies.settings, have: copies.list(), where: copies.where, busy: !!copies.busy, trouble: copies.trouble },
-      ...(isOwner ? { base: home(), baseFixed: !!opts.publicUrl, mail: hidden(mail.settings, 'password'), sso: signOn.list().map((p) => hidden(p, 'clientSecret')), ssoOnly: ssoOnly(), directory: hidden(directory(), 'bindPassword'), ask: hidden(db.json('ask', NO_ASK), 'key'), slack: !!db.setting('slackSecret'), css: db.setting('css') ?? '', plugins: plugins.list(), rules: people.rules, scim: { on: scim.on, address: `${home()}/scim/v2` } } : {}),
+      copies: { ...copies.settings, have: copies.list(), where: copies.where, busy: !!copies.busy, trouble: copies.trouble, away: copies.away.on ? { ...copies.awayState, sending: copies.sending, to: `${new URL(copies.away.endpoint).host}/${copies.away.bucket}` } : null },
+      ...(isOwner ? { away: { ...hidden(copies.away, 'secret', 'phrase'), fixed: !!awayFromEnv(process.env) }, base: home(), baseFixed: !!opts.publicUrl, mail: hidden(mail.settings, 'password'), sso: signOn.list().map((p) => hidden(p, 'clientSecret')), ssoOnly: ssoOnly(), directory: hidden(directory(), 'bindPassword'), ask: hidden(db.json('ask', NO_ASK), 'key'), slack: !!db.setting('slackSecret'), css: db.setting('css') ?? '', plugins: plugins.list(), rules: people.rules, scim: { on: scim.on, address: `${home()}/scim/v2` } } : {}),
       counts: db.get('SELECT (SELECT count(*) FROM pages WHERE trashed_at IS NULL) pages, (SELECT count(*) FROM users WHERE disabled = 0) people, (SELECT count(*) FROM files) files, (SELECT coalesce(sum(size), 0) FROM files) bytes, (SELECT count(*) FROM revisions) versions, (SELECT count(DISTINCT user_id) FROM visits WHERE at > ?) active', Date.now() - 30 * DAY),
     };
   });
   const text = (v: unknown, max = 500) => String(v ?? '').trim().slice(0, max);
+  const loopback = () => /^(127\.|::1$)/.test((server.address() as { address: string } | null)?.address ?? '127.');
+  const reach = () => { const wifi = network.address; const way = tunnel.address ? 'internet' : wifi || !loopback() ? 'wifi' : 'here'; return { reach: way, address: tunnel.address || wifi, found: !!tunnel.address || tunnel.found(), possible: !opts.publicUrl, always: !loopback() }; };
+  /** Opens the wiki to this computer only, to the network it is in, or to the internet. */
+  async function setReach(to: string) {
+    if (!['here', 'wifi', 'internet'].includes(to)) throw new Fail(400, 'Choose who can reach the wiki.');
+    if (opts.publicUrl) throw new Fail(400, 'This wiki has an address already.');
+    const { port } = server.address() as { port: number };
+    if (to === 'internet') await tunnel.open(port).catch((e) => { throw new Fail(502, (e as Error).message); }); else tunnel.close();
+    if (to === 'wifi' && loopback()) await network.open(port).catch((e) => { network.close(); throw new Fail(400, (e as Error).message); }); else network.close();
+    // The network stays open after a restart. The internet has to be opened anew, because its link is new too.
+    db.setSetting('reach', to === 'wifi' ? 'wifi' : 'here');
+    return reach();
+  }
+  on('GET', '/api/admin/reach', (c) => { owner(c.actor); return reach(); });
+  on('PUT', '/api/admin/reach', async (c) => {
+    owner(c.actor);
+    const to = String((await json(c)).reach);
+    const now = await setReach(to);
+    log(db, c.actor, 'reach', to, c.ip);
+    return now;
+  });
+  on('GET', '/api/admin/health', (c) => { access.admin(c.actor); return health.look(); });
   on('PUT', '/api/admin/:part', async (c) => {
     const part = c.p[0]!;
     // Links for a new password go out through the mail server and start with the address, so whoever sets those could open any account.
@@ -861,12 +983,28 @@ export function createApp(db: Db, opts: Options) {
       if (!Number.isInteger(days) || days < 1 || days > 365) throw new Fail(400, 'Choose between 1 and 365 days.');
       const next: Rules = {
         twoStep: b.twoStep === undefined ? old.twoStep : flag(b.twoStep), signOutDays: days, publicLinks: b.publicLinks === undefined ? old.publicLinks : flag(b.publicLinks),
+        trashDays: b.trashDays === undefined ? old.trashDays : [0, 30, 90, 365].includes(b.trashDays) ? b.trashDays : 0,
         spaces: b.spaces === undefined ? old.spaces : b.spaces === 'admins' ? 'admins' : 'everyone', exports: b.exports === undefined ? old.exports : b.exports === 'managers' ? 'managers' : 'readers',
       };
       // Nobody should lock themselves out of their own settings.
       if (next.twoStep && !old.twoStep && c.actor.way === 'password' && !mine(c.actor.user.id).twoStep) throw new Fail(400, 'Turn on two-step sign-in for yourself first.');
       db.setSetting('rules', JSON.stringify(next));
       pages.emit({ type: 'spaces' });
+    } else if (part === 'away') {
+      if (awayFromEnv(process.env)) throw new Fail(400, 'This is set where the wiki is started, so it can only be changed there.');
+      const old = db.json<Away>('away', NO_AWAY);
+      const endpoint = flag(b.on) || text(b.endpoint) ? address(b.endpoint) : '';
+      const next: Away = { on: flag(b.on), endpoint, region: text(b.region, 60) || 'us-east-1', bucket: text(b.bucket, 100), folder: text(b.folder, 100).replace(/^\/+|\/+$/g, ''), keyId: text(b.keyId, 200), secret: b.secret ? String(b.secret).trim() : endpoint === old.endpoint ? old.secret : '', phrase: flag(b.unlock) ? '' : b.phrase ? String(b.phrase) : old.phrase, keep: Math.min(3650, Math.max(1, Math.round(Number(b.keep)) || 30)) };
+      if (next.on) {
+        if (!next.bucket || !next.keyId || !next.secret) throw new Fail(400, 'The bucket, the key and its secret are all needed.');
+        if (next.phrase && next.phrase.length < 10) throw new Fail(400, 'Use at least 10 characters.');
+        await copies.test(next).catch((e) => { throw new Fail(400, (e as Error).message); });
+      }
+      db.setSetting('away', JSON.stringify(next));
+      if (!next.on) db.run("DELETE FROM settings WHERE key = 'awayState'");
+    } else if (part === 'updates') {
+      db.setSetting('updates', flag(b.on) ? '1' : '0');
+      if (flag(b.on)) await health.askForUpdate().catch(() => { throw new Fail(502, 'GitHub did not answer. It is tried again tomorrow.'); });
     } else if (part === 'scim') {
       if (flag(b.on)) { made = secret('wks_'); db.setSetting('scimKey', sha(made)); } else db.run("DELETE FROM settings WHERE key = 'scimKey'");
     } else if (part === 'sso') {
@@ -911,7 +1049,15 @@ export function createApp(db: Db, opts: Options) {
 
   // finding things
   on('GET', '/api/search', (c) => { const q = c.url.searchParams; return readers.search(c.actor, q.get('q') ?? '', { space: q.get('space') ?? undefined, tag: q.get('tag') ?? undefined, limit: Number(q.get('limit')) || 20 }); });
-  on('GET', '/api/home', (c) => pages.home(c.actor));
+  on('GET', '/api/home', (c) => ({ ...pages.home(c.actor), toRead: work.toRead(c.actor.user) }));
+  on('POST', '/api/search/missed', async (c) => { const q = String((await json(c)).q ?? ''); limit(`missed:${c.actor.user.id}`, 60); if (q.trim() && !(await readers.search(c.actor, q, { limit: 1 })).length) work.missed(q); return { ok: true }; });
+  on('GET', '/api/tasks', (c) => { const q = c.url.searchParams; return work.tasks(c.actor, { who: q.get('who') ?? '', done: q.get('done') === '1', space: q.get('space') ?? undefined }); });
+  on('GET', '/api/list', (c) => { const q = c.url.searchParams; return work.pagesFor(c.actor, { under: q.get('under') ?? undefined, space: q.get('space') ?? undefined, tag: q.get('tag') ?? undefined, sort: q.get('sort') ?? undefined, limit: Number(q.get('limit')) || undefined }); });
+  on('GET', '/api/spaces/:id/insights', (c) => work.insights(c.actor, c.p[0]!));
+  on('GET', '/api/pages/:id/ask', (c) => work.readers(c.actor, c.p[0]!));
+  on('PUT', '/api/pages/:id/ask', async (c) => { const b = await json(c); work.ask(c.actor, c.p[0]!, b.off === true ? null : b, c.ip); return { ok: true }; });
+  on('POST', '/api/pages/:id/confirm', (c) => { work.confirm(c.actor, c.p[0]!); return { ok: true }; });
+  on('POST', '/api/pages/:id/suggest', async (c) => { const b = await json(c); if (typeof b.body !== 'string') throw new Fail(400, 'Send the new text of the page.'); return { id: pages.suggest(c.actor, { page: c.p[0]!, body: b.body, note: text(b.note, 500) }) }; });
   on('GET', '/api/care', (c) => readers.care(c.actor));
   on('GET', '/api/templates', (c) => {
     const can = access.filter(c.actor.user);
@@ -942,7 +1088,7 @@ export function createApp(db: Db, opts: Options) {
     const id = secret().slice(0, 24);
     db.run('INSERT INTO shares VALUES (?, ?, ?, ?, ?, ?, ?)', id, page.id, flag(b.subpages) ? 1 : 0, password, days ? Date.now() + days * DAY : null, c.actor.user.id, Date.now());
     log(db, c.actor, 'share.created', pages.publicName(page), c.ip);
-    return { link: `${c.base}/s/${id}` };
+    return { link: `${outside(c)}/s/${id}` };
   });
   on('DELETE', '/api/shares/:id', (c) => {
     full(c.actor);
@@ -1013,10 +1159,11 @@ export function createApp(db: Db, opts: Options) {
   anyone('GET', '/s/:share/files/:id/.*', (c) => { const s = openShare(c.req, c.p[0]!); const f = files.info(c.p[1]!); if (!f || !inShare(s, f.page_id)) throw notFound('That file'); sendFile(c, f.id); });
 
   anyone('POST', '/mcp', async (c) => {
-    const a = identify(c.req);
+    const askForKey = () => { limit(`mcp:${c.ip}`, 300); c.res.setHeader('www-authenticate', 'Bearer'); };
+    let a: Actor | null;
+    try { a = identify(c.req); } catch (e) { askForKey(); throw e; }
     if (!a || a.via !== 'api') {
-      limit(`mcp:${c.ip}`, 300);
-      c.res.setHeader('www-authenticate', 'Bearer');
+      askForKey();
       throw new Fail(401, 'Send an access key from Settings as "Authorization: Bearer <key>".');
     }
     let msg: unknown;
@@ -1069,7 +1216,7 @@ export function createApp(db: Db, opts: Options) {
     return true;
   };
 
-  const ipOf = (req: IncomingMessage) => (opts.trustProxy && String(req.headers['x-forwarded-for'] ?? '').split(',').pop()?.trim()) || req.socket.remoteAddress || '';
+  const ipOf = (req: IncomingMessage) => (fromAfar(req) && String(req.headers['cf-connecting-ip'] ?? '').trim()) || (opts.trustProxy && String(req.headers['x-forwarded-for'] ?? '').split(',').pop()?.trim()) || req.socket.remoteAddress || '';
 
   /** Answers with JSON, packed when it is long enough to be worth it. */
   async function sendJson(req: IncomingMessage, res: ServerResponse, value: unknown) {
@@ -1081,7 +1228,20 @@ export function createApp(db: Db, opts: Options) {
     if (!res.destroyed) res.writeHead(200, { ...head, 'content-encoding': 'gzip', 'content-length': body.length, vary: 'accept-encoding' }).end(body);
   }
 
+  /** Requests that are meant to take long, so they are no sign of trouble. */
+  const SLOW = /^\/(api\/(stream|ask|import|admin|sso)|mcp)\b|\/(export|files|import|print)\b/;
   async function answer(req: IncomingMessage, res: ServerResponse) {
+    const began = performance.now();
+    let route = 'other';
+    let who = '';
+    res.once('close', () => {
+      const ms = performance.now() - began;
+      if (route !== '/api/stream') metrics.answered(req.method ?? 'GET', route, res.statusCode, ms);
+      const path = (req.url ?? '').split('?')[0]!;
+      if (opts.logRequests) report.info(`${req.method} ${path} ${res.statusCode} ${Math.round(ms)} ms`, { method: req.method, route, status: res.statusCode, ms: Math.round(ms), ip: ipOf(req), ...(who ? { user: who } : {}) });
+      else if (ms > 3000 && res.writableFinished && !SLOW.test(route)) report.info(`Slow: ${req.method} ${route} took ${(ms / 1000).toFixed(1)} s`, { route, ms: Math.round(ms) });
+    });
+    if (!opts.trustProxy && req.headers['x-forwarded-for'] && !fromAfar(req)) health.proxySeen = true;
     res.setHeader('x-content-type-options', 'nosniff');
     res.setHeader('referrer-policy', 'same-origin');
     res.setHeader('content-security-policy', CSP);
@@ -1101,7 +1261,9 @@ export function createApp(db: Db, opts: Options) {
         if (r.method !== method && !(method === 'HEAD' && r.head)) continue;
         const m = r.test.exec(url.pathname);
         if (!m) continue;
+        route = r.path;
         const actor = r.open ? null : identify(req);
+        who = actor?.user.id ?? '';
         if (!r.open && !actor) throw new Fail(401, 'Sign in to continue.');
         if (actor && mustTwoStep(actor) && !/^\/api\/me\/two-step(\/start)?$/.test(url.pathname)) throw new Fail(403, 'Set up two-step sign-in first.');
         if (actor?.key) pace(res, actor.key);
@@ -1115,43 +1277,64 @@ export function createApp(db: Db, opts: Options) {
       }
       if (isApi) throw new Fail(404, 'There is nothing at this address.');
       if (method !== 'GET' && method !== 'HEAD') throw new Fail(405, 'That does not work here.');
-      if (url.pathname !== '/' && url.pathname !== '/index.html' && sendAsset(req, res, url.pathname.slice(1), url.pathname.startsWith('/app/'))) return;
+      if (url.pathname !== '/' && url.pathname !== '/index.html' && sendAsset(req, res, url.pathname.slice(1), url.pathname.startsWith('/app/'))) { route = 'app files'; return; }
       if (/\.\w{2,5}$/.test(url.pathname) || !sendAsset(req, res, 'index.html', false)) throw new Fail(404, 'There is nothing at this address.');
     } catch (e) {
       // They closed the tab or lost their connection. Nobody is left to answer.
       if (/^(ECONNRESET|ERR_STREAM_PREMATURE_CLOSE|EPIPE)$/.test((e as any)?.code)) { res.destroy(); return; }
       // A full or failing disk is not the visitor's fault, and not a mystery either.
       const known = e instanceof Fail ? e : /database or disk is full|disk I\/O error|readonly database|ENOSPC|EROFS/.test((e as Error)?.message) ? new Fail(507, 'The server cannot save this right now. Its disk may be full.') : null;
-      if (known !== e) console.error(e);
+      // The person gets a short code, and whoever runs the wiki finds the whole story in the log under it.
+      const ref = known ? undefined : randomBytes(3).toString('hex');
+      if (known !== e) report.problem(`${method} ${route} did not work${ref ? ` (${ref})` : ''}.`, e, { route, ...(ref ? { ref } : {}) });
       if (res.headersSent) { res.destroy(); return; }
-      res.writeHead(known?.status ?? 500, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ error: known?.message ?? 'Something went wrong on the server. The details are in its log.' }));
+      res.writeHead(known?.status ?? 500, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ error: known?.message ?? 'Something went wrong on the server. The details are in its log.', ref }));
     }
   }
 
   const server: Server = createServer((req, res) => { void answer(req, res); });
+  // A slow connection may take as long as it needs for a large file. Only one that has gone quiet is closed.
+  server.requestTimeout = 0;
+  server.headersTimeout = 90_000;
+  server.setTimeout(600_000);
+  // Proxies keep connections open for a minute or so. If we close first, someone gets an error for no reason.
+  server.keepAliveTimeout = 85_000;
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 8 * 1024 * 1024 });
   server.on('upgrade', (req, socket, head) => {
     const refuse = (line: string) => { socket.end(`HTTP/1.1 ${line}\r\nconnection: close\r\n\r\n`); };
     socket.on('error', () => socket.destroy());
+    const news = req.url === '/api/stream';
     const id = /^\/live\/([a-z0-9]+)$/.exec(req.url ?? '')?.[1];
-    if (!id) return refuse('404 Not Found');
+    if (!id && !news) return refuse('404 Not Found');
     if (!req.headers.origin || !sameSite(req)) return refuse('403 Forbidden');
     db.look();
-    const actor = identify(req);
+    let actor: Actor | null = null;
+    try { actor = identify(req); } catch { /* a key that has ended */ }
     if (!actor || actor.scope !== 'full' || mustTwoStep(actor)) return refuse('401 Unauthorized');
+    if (news) {
+      // The same news as from GET /api/stream, for connections that hold back an answer until it is complete.
+      sockets.handleUpgrade(req, socket, head, (ws) => events.add({ write: (text) => ws.send(text), end: () => ws.close(), destroy: () => ws.terminate(), on: (_e, run) => ws.on('close', run), get writableLength() { return ws.bufferedAmount; } }, actor.user.id, actor.session ?? ''));
+      return;
+    }
+    if (!id) return;
     try { access.page(actor, id); } catch { return refuse('404 Not Found'); }
     sockets.handleUpgrade(req, socket, head, (ws) => { try { live.join(ws, actor, id); } catch { ws.close(1011); } });
   });
 
+  const network = new Network(server, opts.nearby);
+
   return {
-    server, setupCode, needsSetup: empty, pages, access, live, hooks,
+    server, tunnel, setReach, setupCode, needsSetup: empty, pages, access, live, hooks, work,
     async close() {
+      tunnel.close();
+      network.close();
       timers.forEach(clearInterval);
       clearTimeout(firstReminder);
       live.stop();
       pages.stop();
       await readers.stop();
       events.stop();
+      metrics.stop();
       server.closeAllConnections();
       await new Promise((done) => server.close(done));
       db.close();

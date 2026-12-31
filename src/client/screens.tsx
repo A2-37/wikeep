@@ -1,11 +1,14 @@
-import { AtSign, Crown, Download, Ellipsis, FileText, Import, KeyRound, Link2Off, LogOut, Menu as MenuIcon, Star, UserMinus, UserX, Users } from 'lucide';
+import { AtSign, ClipboardCheck, Crown, Download, Ellipsis, FileText, Import, KeyRound, Link2Off, LogOut, Menu as MenuIcon, Star, UserMinus, UserX, Users } from 'lucide';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { type Me, type Person, LANGUAGES, ago, api, attempt, bump, count, day, exact, go, keep, loadMe, loadPlugins, loadTree, pagePath, set, state, t, toast, tx, use, useLoad } from './lib.ts';
+import { type Me, type Person, LANGUAGES, ago, api, attempt, count, day, exact, go, keep, loadMe, loadPlugins, loadTree, pagePath, set, state, t, toast, tx, use, useLoad } from './lib.ts';
 import { Prose, type Suggestion, SuggestionCard } from './page.tsx';
 import { askTemplate, link, newPage, newSpace } from './shell.tsx';
-import { AutomaticAccounts, Devices, LeftSpaces, MyData, RulesSettings } from './account.tsx';
+import { AutomaticAccounts, AwaySettings, Devices, LeftSpaces, MyData, RulesSettings } from './account.tsx';
+import { Internet } from './internet.tsx';
+import { LOOKS, applyTheme } from './looks.ts';
+import { HealthSettings } from './health.tsx';
 import { ChatSettings, ExtraSettings, Groups, SignInSettings, WikiSettings } from './admin.tsx';
-import { Avatar, Choice, Copy, Dialog, Emoji, Field, Form, Icon, Mark, Menu, close, confirmThen, open } from './ui.tsx';
+import { Avatar, Check, Choice, Copy, Dialog, Emoji, Field, Form, Icon, Mark, Menu, close, confirmThen, copy, open, isDark } from './ui.tsx';
 
 export function SmallBar({ title }: { title: string }) {
   return <header class="bar only-small"><button type="button" class="icon-button" aria-label={t('Open menu')} onClick={() => set({ menu: true })}><Icon i={MenuIcon} /></button><strong>{title}</strong></header>;
@@ -16,7 +19,7 @@ const PageRow = ({ p, note }: { p: Item; note?: any }) => <a class="row" {...lin
 export function Home() {
   const me = use((s) => s.me)!;
   const v = use((s) => s.version['home'] ?? 0);
-  const { data, error } = useLoad(() => api<{ recent: Item[]; visited: Item[]; starred: Item[] }>('/home'), [v]);
+  const { data, error } = useLoad(() => api<{ recent: Item[]; visited: Item[]; starred: Item[]; toRead: { id: string; title: string; icon: string; space: string; by: string }[] }>('/home'), [v]);
   const spaces = me.spaces.filter((s) => s.level >= 2);
   const first = spaces[0];
   return (
@@ -26,6 +29,7 @@ export function Home() {
       {first && <div class="start"><button type="button" class="primary" onClick={() => void newPage(first.id)}>{t('Write a page')}</button><button type="button" onClick={() => askTemplate(first.id)}>{t('Start from a template')}</button></div>}
       {error && <p class="error">{error.message}</p>}
       {!me.spaces.length && <p class="empty">{me.user.role === 'guest' ? t('You have not been added to a space yet. Ask the person who invited you.') : <>{t('There are no spaces yet.')}{' '}{me.rules.canMakeSpaces && <button type="button" class="link" onClick={newSpace}>{t('Create one')}</button>}</>}</p>}
+      {data && data.toRead.length > 0 && <section><h2>{t('Please read')}</h2><div class="rows">{data.toRead.map((p) => <a class="row" key={p.id} {...link(pagePath(p))}><Emoji icon={p.icon} fallback={<Icon i={ClipboardCheck} />} /><span class="grow"><strong>{p.title}</strong><small>{p.by ? t('{0} asks you to read this', p.by) : p.space}</small></span></a>)}</div></section>}
       {data && <div class="columns">
         <section><h2>{t('Changed lately')}</h2><div class="rows">{data.recent.map((p) => <PageRow key={p.id} p={p} />)}</div></section>
         <div>
@@ -101,7 +105,7 @@ export function SpaceScreen({ id }: { id: string }) {
         {manage && allGroups && allGroups.length > (spaceGroups?.length ?? 0) && <label class="field"><span>{t('Add a group')}</span><select value="" onChange={(e) => { const v = e.currentTarget.value; e.currentTarget.value = ''; if (v) void groupRole(v, 'edit'); }}><option value="">{t('Choose a group')}</option>{allGroups.filter((g) => !spaceGroups?.some((x) => x.id === g.id)).map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select></label>}
       </section>
       <section><h2>{t('Bring pages in or take them out')}</h2>
-        {s.level >= 2 && <><p>{t('Import Word, HTML or Markdown files, or a zip of Markdown from another notes app. Folders become pages with pages inside, and links and pictures keep working.')}</p>
+        {s.level >= 2 && <><p>{t('Import the zip you get from Confluence (as HTML) or Notion (as Markdown), any zip of Markdown, or Word, HTML and Markdown files. Folders become pages with pages inside, and links and pictures keep working.')}</p>
           <input ref={file} type="file" multiple accept=".zip,.docx,.html,.htm,.md,.txt" hidden onChange={async (e) => {
             const list = [...(e.currentTarget.files ?? [])];
             e.currentTarget.value = '';
@@ -109,7 +113,8 @@ export function SpaceScreen({ id }: { id: string }) {
             if (!f) return;
             setBusy(t('Importing {0}…', f.name));
             const r = await attempt(async () => {
-              const { job } = await api<{ job: string }>(`/spaces/${id}/import?later`, { raw: list.length === 1 && /\.zip$/i.test(f.name) ? f : await (await import('./convert.ts')).toZip(list) });
+              const convert = await import('./convert.ts');
+              const { job } = await api<{ job: string }>(`/spaces/${id}/import?later`, { raw: list.length === 1 && /\.zip$/i.test(f.name) ? await convert.mendZip(f) : await convert.toZip(list) });
               return finished<{ pages: number; files: number }>(job, (part) => setBusy(t('Importing… {0}%', part)));
             });
             setBusy('');
@@ -130,12 +135,12 @@ const ROLES = (): Record<string, string> => ({ owner: t('Owner'), admin: t('Admi
 export function Settings({ tab }: { tab: string }) {
   const me = use((s) => s.me)!;
   const admin = me.user.role === 'owner' || me.user.role === 'admin';
-  const tabs: [string, string][] = [['', t('You')], ['ai', t('AI and keys')], ...(admin ? [['people', t('People')], ['wiki', t('Wiki')], ['chat', t('Chat apps')]] as [string, string][] : []), ...(me.user.role === 'owner' ? [['signin', t('Sign-in')], ['extras', t('Add-ons')]] as [string, string][] : []), ...(admin ? [['activity', t('Activity')]] as [string, string][] : [])];
+  const tabs: [string, string][] = [['', t('You')], ['ai', t('AI and keys')], ...(admin ? [['people', t('People')], ['wiki', t('Wiki')], ['chat', t('Chat apps')]] as [string, string][] : []), ...(me.user.role === 'owner' ? [['signin', t('Sign-in')], ['extras', t('Add-ons')]] as [string, string][] : []), ...(admin ? [['activity', t('Activity')], ['health', t('Health')]] as [string, string][] : [])];
   return (
     <div class="sheet">
       <h1>{t('Settings')}</h1>
       <nav class="tabs" aria-label={t('Settings')}>{tabs.map(([k, label]) => <a key={k} aria-current={k === tab ? 'page' : undefined} {...link(k ? `/settings/${k}` : '/settings')}>{label}</a>)}</nav>
-      {tab === 'ai' ? <Keys me={me} /> : tab === 'people' && admin ? <><Folks me={me} />{me.user.role === 'owner' && <LeftSpaces />}<Groups /></> : tab === 'wiki' && admin ? <WikiSettings /> : tab === 'chat' && admin ? <ChatSettings me={me} /> : tab === 'signin' && me.user.role === 'owner' ? <><RulesSettings me={me} /><SignInSettings me={me} /><AutomaticAccounts /></> : tab === 'extras' && me.user.role === 'owner' ? <ExtraSettings /> : tab === 'activity' && admin ? <Activity /> : <You me={me} />}
+      {tab === 'ai' ? <Keys me={me} /> : tab === 'people' && admin ? <><Folks me={me} />{me.user.role === 'owner' && <LeftSpaces />}<Groups /></> : tab === 'wiki' && admin ? <><WikiSettings />{me.user.role === 'owner' && <AwaySettings />}</> : tab === 'chat' && admin ? <ChatSettings me={me} /> : tab === 'signin' && me.user.role === 'owner' ? <><RulesSettings me={me} /><SignInSettings me={me} /><AutomaticAccounts /></> : tab === 'extras' && me.user.role === 'owner' ? <ExtraSettings /> : tab === 'activity' && admin ? <Activity /> : tab === 'health' && admin ? <HealthSettings me={me} /> : <You me={me} />}
     </div>
   );
 }
@@ -158,7 +163,7 @@ function You({ me }: { me: Me }) {
     <>
       <section><h2>{t('Your name')}</h2><Form action={t('Save')} run={async (d) => { await api('/me', { method: 'PATCH', body: { name: d.name, color: d.color } }); await loadMe(); toast(t('Saved')); }}><div class="pair"><Field label={t('Color')} name="color" type="color" defaultValue={me.user.color} class="tiny" /><Field label={t('Name')} name="name" defaultValue={me.user.name} required maxLength={60} /></div></Form>
         <p class="quiet">{me.user.email} {(me.canMail || me.user.role === 'owner' || me.user.role === 'admin') && <button type="button" class="link" onClick={() => changeAddress(me)}>{t('Change address')}</button>}</p></section>
-      <section><h2>{t('Look')}</h2><Choice label={t('Colors')} name="theme" value={theme} options={[['', t('Same as this device')], ['light', t('Light')], ['dark', t('Dark')]]} onChange={(v) => { setTheme(v); keep.set('theme', v); applyTheme(); }} /><Choice label={t('Language')} name="lang" value={me.user.lang} options={[['', t('Same as this browser')], ...Object.entries(LANGUAGES)]} onChange={async (v) => { await attempt(() => api('/me', { method: 'PATCH', body: { lang: v } })); location.reload(); }} /></section>
+      <section><h2>{t('Look')}</h2><Looks value={theme} onChange={(v) => { setTheme(v); keep.set('theme', v); applyTheme(); }} /><Choice label={t('Language')} name="lang" value={me.user.lang} options={[['', t('Same as this browser')], ...Object.entries(LANGUAGES)]} onChange={async (v) => { await attempt(() => api('/me', { method: 'PATCH', body: { lang: v } })); location.reload(); }} /></section>
       {me.canMail && <section><h2>{t('Email')}</h2><label class="check"><input type="checkbox" checked={me.user.emailNotices} onChange={async (e) => { await attempt(() => api('/me', { method: 'PATCH', body: { emailNotices: e.currentTarget.checked } }), t('Saved')); void loadMe(); }} /><span>{t('Email me about notices I have not seen')}<small>{t('Sent a few minutes later, all in one email.')}</small></span></label></section>}
       {me.user.hasPassword && <section><h2>{t('Password')}</h2><Form action={t('Change password')} run={async (d) => { await api('/me', { method: 'PATCH', body: { current: d.current, password: d.password } }); toast(t('Password changed. Other devices are signed out.')); }}><Field label={t('Current password')} name="current" type="password" required autocomplete="current-password" /><Field label={t('New password')} name="password" type="password" required minLength={10} autocomplete="new-password" hint={t('At least 10 characters.')} /></Form></section>}
       <TwoStep me={me} />
@@ -197,7 +202,7 @@ function TwoStep({ me, alone }: { me: Me; alone?: boolean }) {
   };
   return (
     <section>{!alone && <h2>{t('Two-step sign-in')}</h2>}
-      {codes ? <><p><strong>{t('Save these recovery codes now.')}</strong>{' '}{t('Each one lets you in once if you lose your phone. They are not shown again.')}</p><pre class="codes">{codes.join('\n')}</pre><button type="button" onClick={() => void navigator.clipboard?.writeText(codes.join('\n')).then(() => toast(t('Copied')))}>{t('Copy codes')}</button> <button type="button" onClick={() => { setCodes(null); if (alone) void loadMe(); }}>{t('I saved them')}</button></>
+      {codes ? <><p><strong>{t('Save these recovery codes now.')}</strong>{' '}{t('Each one lets you in once if you lose your phone. They are not shown again.')}</p><pre class="codes">{codes.join('\n')}</pre><button type="button" onClick={() => void copy(codes.join('\n'))}>{t('Copy codes')}</button> <button type="button" onClick={() => { setCodes(null); if (alone) void loadMe(); }}>{t('I saved them')}</button></>
         : me.user.twoStep ? <><p>{t('On. You need a code from your phone to sign in with your password.')}</p><button type="button" onClick={() => open(<Dialog title={t('Turn off two-step sign-in?')}><Form action={t('Turn off')} cancel run={async (d) => { await api('/me/two-step', { method: 'DELETE', body: { password: d.password } }); close(); void loadMe(); }}>{me.user.hasPassword && <Field label={t('Current password')} name="password" type="password" required autocomplete="current-password" />}</Form></Dialog>)}>{t('Turn off')}</button></>
           : <>{!alone && <p>{t('Ask for a code from your phone as well as your password.')}</p>}<button type="button" class={alone ? 'primary' : ''} onClick={() => open(<Start />)}>{alone ? t('Set it up') : t('Turn on')}</button></>}
     </section>
@@ -208,7 +213,10 @@ function Links() {
   if (!data?.length) return null;
   return <section><h2>{t('Other ways to sign in')}</h2><div class="rows">{data.map((l) => <div class="row" key={l.id}><Icon i={KeyRound} /><span class="grow"><strong>{l.name}</strong><small>{l.on ? t('Connected') : t('Not connected')}</small></span>{l.on ? <button type="button" class="plain" onClick={async () => { await attempt(() => api(`/me/links/${l.id}`, { method: 'DELETE' })); reload(); }}>{t('Disconnect')}</button> : <a class="button" href={`/api/sso/${l.id}`}>{t('Connect')}</a>}</div>)}</div></section>;
 }
-export function applyTheme() { const t = keep.get<string>('theme', ''); if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme; bump('theme'); }
+function Looks({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const card = (name: string, base: 'light' | 'dark', label: string) => <label class="look" key={name} data-theme={base} data-look={name}><input type="radio" name="look" checked={value === name} onChange={() => onChange(name)} /><i><b /></i><span>{label}</span></label>;
+  return <><label class="check"><input type="checkbox" checked={!value} onChange={(e) => onChange(e.currentTarget.checked ? '' : isDark() ? 'dark' : 'light')} /><span>{t('Light or dark, same as this device')}</span></label><fieldset class="looks" aria-label={t('Colors')}>{LOOKS().map((l) => card(...l))}</fieldset></>;
+}
 
 const SCOPES = (): Record<string, string> => ({ read: t('Read pages'), suggest: t('Read, and suggest edits'), write: t('Read and write') });
 function Keys({ me }: { me: Me }) {
@@ -224,12 +232,13 @@ function Keys({ me }: { me: Me }) {
           <h3>{t('Claude Code')}</h3><Copy text={`claude mcp add --transport http wiki ${url} --header "Authorization: Bearer ${key}"`} label={t('Copy command')} />
           <h3>{t('Cursor, VS Code and others')}</h3><p>{tx('Add a server with this address, and the key as a header named {0} with the value {1} and then the key.', <code>Authorization</code>, <code>Bearer</code>)}</p><Copy text={url} label={t('Copy address')} />
           <button type="button" onClick={() => setKey('')}>{t('Done')}</button>
-        </> : <Form action={t('Create key')} run={async (d) => { const r = await api<{ key: string }>('/keys', { body: { name: d.name, scope: d.scope } }); setKey(r.key); reload(); }}>
+        </> : <Form action={t('Create key')} run={async (d) => { const r = await api<{ key: string }>('/keys', { body: { name: d.name, scope: d.scope, days: Number(d.days) || null } }); setKey(r.key); reload(); }}>
           <Field label={t('Name')} name="name" required maxLength={60} placeholder={t('Claude on my laptop')} />
           <Choice label={t('What it may do')} name="scope" value="suggest" options={[['read', SCOPES().read!], ['suggest', t('{0} (a person approves each one)', SCOPES().suggest)], ['write', t('{0} (changes happen at once)', SCOPES().write)]]} />
+          <Choice label={t('It stops working')} name="days" options={[['', t('Never')], ['30', t('After 30 days')], ['90', t('After 90 days')], ['365', t('After a year')]]} />
         </Form>}
       </section>
-      {data && data.length > 0 && <section><h2>{t('Your keys')}</h2><div class="rows">{data.map((k) => <div class="row" key={k.id}><Icon i={KeyRound} /><span class="grow"><strong>{k.name}</strong><small>{SCOPES()[k.scope]}. {k.used ? t('Last used {0}.', ago(k.used)) : t('Not used yet.')}</small></span><button type="button" class="plain bad" onClick={() => confirmThen(t('Remove “{0}”?', k.name), t('The tool using it loses access straight away.'), t('Remove key'), async () => { await api(`/keys/${k.id}`, { method: 'DELETE' }); reload(); return true; })}>{t('Remove')}</button></div>)}</div></section>}
+      {data && data.length > 0 && <section><h2>{t('Your keys')}</h2><div class="rows">{data.map((k) => <div class="row" key={k.id}><Icon i={KeyRound} /><span class="grow"><strong>{k.name}</strong><small>{SCOPES()[k.scope]}. {k.used ? t('Last used {0}.', ago(k.used)) : t('Not used yet.')} {k.ends ? (k.ends > Date.now() ? <span title={exact(k.ends)}>{t('Ends {0}.', day(k.ends))}</span> : <span class="error">{t('It ended {0} and no longer works.', day(k.ends))}</span>) : t('No end date.')}</small></span><button type="button" class="plain bad" onClick={() => confirmThen(t('Remove “{0}”?', k.name), t('The tool using it loses access straight away.'), t('Remove key'), async () => { await api(`/keys/${k.id}`, { method: 'DELETE' }); reload(); return true; })}>{t('Remove')}</button></div>)}</div></section>}
     </>
   );
 }
@@ -238,6 +247,7 @@ function Folks({ me }: { me: Me }) {
   const { data: invites, reload: reloadInvites } = useLoad(() => api<any[]>('/invites'), []);
   const [made, setMade] = useState('');
   const [sent, setSent] = useState('');
+  const [many, setMany] = useState(false);
   const owner = me.user.role === 'owner';
   const change = async (id: string, body: object) => { await attempt(() => api(`/people/${id}`, { method: 'PATCH', body }), t('Saved')); reload(); };
   const forget = (p: any) => confirmThen(t('Forget {0}?', p.name), t('Their name, address, sign-ins and activity are deleted. What they wrote stays, by “Former member”. It cannot be undone.'), t('Forget this person'), async () => { await api(`/people/${p.id}`, { method: 'DELETE' }); reload(); return true; });
@@ -248,10 +258,11 @@ function Folks({ me }: { me: Me }) {
     </Dialog>);
   return (
     <>
+      {owner && <Internet />}
       <section><h2>{t('Invite someone')}</h2>
-        {made ? <><p>{sent ? t('Sent to {0}. You can also give them this link yourself.', sent) : t('Send this link to one person. It works once, for 7 days.')}</p><Copy text={made} label={t('Copy link')} /><button type="button" onClick={() => setMade('')}>{t('Invite someone else')}</button></>
-          : <Form action={t('Create invite')} run={async (d) => { const r = await api<{ link: string; sent: string }>('/invites', { body: { role: d.role, email: d.email || undefined } }); setSent(r.sent); setMade(r.link); reloadInvites(); }}>{me.canMail && <Field label={t('Email the invite to')} name="email" type="email" placeholder="sam@example.com" hint={t('Leave empty to get a link instead.')} />}<Choice label={t('They join as')} name="role" value="member" options={[['member', t('Member: sees every open space')], ['guest', t('Guest: sees only spaces you add them to')], ...(owner ? [['admin', t('Admin: can also manage people and spaces')] as [string, string]] : [])]} /></Form>}
-        {invites && invites.length > 0 && <div class="rows">{invites.map((i) => <div class="row" key={i.id}><Icon i={Users} /><span class="grow"><strong>{t('Unused invite: {0}', ROLES()[i.role]!)}</strong><small>{tx('Made by {0}, ends {1}', i.by, ago(i.expires))}</small></span><button type="button" class="plain bad" onClick={async () => { await attempt(() => api(`/invites/${i.id}`, { method: 'DELETE' })); reloadInvites(); }}>{t('Cancel')}</button></div>)}</div>}
+        {made ? <><p>{sent ? t('Sent to {0}. You can also give them this link yourself.', sent) : many ? t('Anyone with this link can join, for 7 days. Cancel it below to stop that.') : t('Send this link to one person. It works once, for 7 days.')}</p><Copy text={made} label={t('Copy link')} /><button type="button" onClick={() => setMade('')}>{t('Invite someone else')}</button></>
+          : <Form action={t('Create invite')} run={async (d) => { const r = await api<{ link: string; sent: string }>('/invites', { body: { role: d.role, email: d.email || undefined, many: !!d.many } }); setSent(r.sent); setMany(!!d.many); setMade(r.link); reloadInvites(); }}>{me.canMail && <Field label={t('Email the invite to')} name="email" type="email" placeholder="sam@example.com" hint={t('Leave empty to get a link instead.')} />}<Choice label={t('They join as')} name="role" value="member" options={[['member', t('Member: sees every open space')], ['guest', t('Guest: sees only spaces you add them to')], ...(owner ? [['admin', t('Admin: can also manage people and spaces')] as [string, string]] : [])]} /><Check label={t('Many people can join with the same link')} name="many" /></Form>}
+        {invites && invites.length > 0 && <div class="rows">{invites.map((i) => <div class="row" key={i.id}><Icon i={Users} /><span class="grow"><strong>{i.many ? t('Link for many people: {0}', ROLES()[i.role]!) : t('Unused invite: {0}', ROLES()[i.role]!)}</strong><small>{tx('Made by {0}, ends {1}', i.by, ago(i.expires))}</small></span><button type="button" class="plain bad" onClick={async () => { await attempt(() => api(`/invites/${i.id}`, { method: 'DELETE' })); reloadInvites(); }}>{t('Cancel')}</button></div>)}</div>}
       </section>
       <section><h2>{data ? count(data.filter((p) => !p.disabled).length, '{0} person', '{0} people') : t('People')}</h2><div class="rows">{data?.map((p) => <div class={`row ${p.disabled ? 'off' : ''}`} key={p.id}><Avatar who={p} size={30} /><span class="grow"><strong><a class="name-link" {...link(`/person/${p.id}`)}>{p.name}</a></strong><small>{p.email}{p.disabled ? t(', removed') : p.twoStep ? t(', two-step sign-in') : ''}</small></span>
         {p.role === 'owner' || p.id === me.user.id || (p.role === 'admin' && !owner) ? <small>{ROLES()[p.role]}</small> : p.disabled ? <><button type="button" onClick={() => void change(p.id, { disabled: false })}>{t('Let back in')}</button><Menu label={t('More for {0}', p.name)} icon={Ellipsis} items={[{ text: t('Forget this person'), icon: UserX, bad: true, run: () => forget(p) }]} /></> : <>
@@ -267,14 +278,39 @@ function Folks({ me }: { me: Me }) {
   );
 }
 const DID = (): Record<string, string> => ({
-  login: t('Signed in'), 'login.failed': t('Failed sign-in'), 'person.joined': t('Joined'), 'person.role': t('Changed a role'), 'person.removed': t('Removed a person'), 'person.returned': t('Let a person back in'), 'invite.created': t('Created an invite'),
+  login: t('Signed in'), 'login.failed': t('Failed sign-in'), 'person.joined': t('Joined'), 'person.role': t('Changed a role'), 'person.removed': t('Removed a person'), 'person.returned': t('Let a person back in'), 'invite.created': t('Created an invite'), reach: t('Changed who can reach the wiki'),
   'key.created': t('Created a key'), 'key.removed': t('Removed a key'), 'space.created': t('Created a space'), 'space.private': t('Made a space private'), 'space.open': t('Opened a space to the team'), 'space.deleted': t('Deleted a space'), 'space.member': t('Changed who can open a space'), 'space.exported': t('Exported a space'), 'space.imported': t('Imported pages'),
-  'share.created': t('Created a public link'), 'share.removed': t('Turned off a public link'), 'page.erased': t('Deleted a page forever'), 'page.limits': t('Changed who can open a page'), 'owner.changed': t('Changed the owner'), 'device.out': t('Signed out a device'), 'person.out': t('Signed someone out everywhere'), 'person.email': t('Changed an address'), 'person.erased': t('Forgot a person'), 'space.adopted': t('Took over a private space'), 'password.changed': t('Changed their password'), 'twostep.on': t('Turned on two-step sign-in'), 'twostep.off': t('Turned off two-step sign-in'), 'signin.linked': t('Connected another way to sign in'), 'settings.changed': t('Changed a setting'),
-  'group.created': t('Created a group'), 'group.deleted': t('Deleted a group'), 'group.member': t('Changed who is in a group'), 'hook.created': t('Added a chat app'), 'hook.removed': t('Removed a chat app'), 'plugin.added': t('Added a plugin'), 'plugin.removed': t('Removed a plugin'), 'plugin.on': t('Switched on a plugin'), 'plugin.off': t('Switched off a plugin'), 'password.reset': t('Password reset on the server'),
+  'share.created': t('Created a public link'), 'share.removed': t('Turned off a public link'), 'page.erased': t('Deleted a page forever'), 'page.limits': t('Changed who can open a page'), 'owner.changed': t('Changed the owner'), 'device.out': t('Signed out a device'), 'person.out': t('Signed someone out everywhere'), 'person.email': t('Changed an address'), 'person.erased': t('Forgot a person'), 'space.adopted': t('Took over a private space'), 'version.deleted': t('Deleted an old version'), 'page.asked': t('Asked people to read a page'), 'password.changed': t('Changed their password'), 'twostep.on': t('Turned on two-step sign-in'), 'twostep.off': t('Turned off two-step sign-in'), 'signin.linked': t('Connected another way to sign in'), 'settings.changed': t('Changed a setting'),
+  'group.created': t('Created a group'), 'group.deleted': t('Deleted a group'), 'group.member': t('Changed who is in a group'), 'hook.created': t('Added a chat app'), 'hook.changed': t('Changed a chat app'), 'hook.removed': t('Removed a chat app'), 'plugin.added': t('Added a plugin'), 'plugin.removed': t('Removed a plugin'), 'plugin.on': t('Switched on a plugin'), 'plugin.off': t('Switched off a plugin'), 'password.reset': t('Password reset on the server'),
 });
 function Activity() {
-  const { data } = useLoad(() => api<any[]>('/activity'), []);
-  return <section><p>{t('Sign-ins and changes to access. Edits are in each page’s history.')}</p><div class="table"><table><thead><tr><th>{t('When')}</th><th>{t('Who')}</th><th>{t('What')}</th><th>{t('Details')}</th><th>{t('Address')}</th></tr></thead><tbody>{data?.map((a, n) => <tr key={n}><td title={exact(a.at)}>{ago(a.at)}</td><td>{a.who ?? ''}</td><td>{DID()[a.action] ?? a.action}</td><td>{a.detail}</td><td>{a.ip}</td></tr>)}</tbody></table></div></section>;
+  const [f, setF] = useState({ who: '', action: '', from: '', to: '' });
+  const [older, setOlder] = useState<any[]>([]);
+  const [end, setEnd] = useState(false);
+  const { data: people } = useLoad(() => api<any[]>('/people'), []);
+  // Days are meant as the person sees them on their own clock, and the last one counts too.
+  const start = (day: string, plus = 0) => { const [y, m, d] = day.split('-').map(Number) as [number, number, number]; return String(new Date(y, m - 1, d + plus).getTime()); };
+  const q = new URLSearchParams(Object.entries({ who: f.who, action: f.action, from: f.from && start(f.from), to: f.to && start(f.to, 1) }).filter(([, v]) => v)).toString();
+  const { data: first, error } = useLoad(() => api<any[]>(`/activity?${q}`), [q]);
+  const now = useRef(q);
+  now.current = q;
+  const change = (part: Partial<typeof f>) => { setF({ ...f, ...part }); setOlder([]); setEnd(false); };
+  const data = first && [...first, ...older];
+  const more = async () => { const rows = await attempt(() => api<any[]>(`/activity?${q}${q ? '&' : ''}before=${data!.at(-1).id}`)); if (rows && now.current === q) { setOlder([...older, ...rows]); setEnd(rows.length < 300); } };
+  return <section><p>{t('Sign-ins and changes to access. Edits are in each page’s history.')}</p>
+    <div class="pair">
+      <Choice label={t('Who')} name="who" value={f.who} onChange={(who) => change({ who })} options={[['', t('Everyone')], ...(people ?? []).map((p) => [p.id, p.name] as [string, string])]} />
+      <Choice label={t('What')} name="action" value={f.action} onChange={(action) => change({ action })} options={[['', t('Everything')], ...Object.entries(DID()).sort((a, b) => a[1].localeCompare(b[1]))]} />
+    </div>
+    <div class="pair">
+      <Field label={t('From')} name="from" type="date" value={f.from} max={f.to || undefined} onChange={(e) => change({ from: e.currentTarget.value })} />
+      <Field label={t('Until')} name="to" type="date" value={f.to} min={f.from || undefined} onChange={(e) => change({ to: e.currentTarget.value })} />
+    </div>
+    <p><a class="button" href={`/api/activity/csv?${q}`} download="activity.csv"><Icon i={Download} size={16} />{t('Save as a CSV file')}</a></p>
+    {error && <p class="error">{error.message}</p>}
+    {data?.length === 0 && <p class="quiet">{t('Nothing matches this.')}</p>}
+    <div class="table"><table><thead><tr><th>{t('When')}</th><th>{t('Who')}</th><th>{t('What')}</th><th>{t('Details')}</th><th>{t('Address')}</th></tr></thead><tbody>{data?.map((a) => <tr key={a.id}><td title={exact(a.at)}>{ago(a.at)}</td><td>{a.who ?? ''}</td><td>{DID()[a.action] ?? a.action}</td><td>{a.detail}</td><td>{a.ip}</td></tr>)}</tbody></table></div>
+    {first && first.length >= 300 && !end && <button type="button" class="spaced" onClick={() => void more()}>{t('Show older entries')}</button>}</section>;
 }
 
 // ---------- before signing in ----------

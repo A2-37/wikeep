@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { get } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { strToU8, unzipSync, zipSync } from 'fflate';
+import WebSocket from 'ws';
 import { Db } from '../src/server/db.ts';
 import { Files, backup } from '../src/server/files.ts';
 import { merge } from '../src/server/pages.ts';
-import { freshness, pageLinks, setTask, smallestEdit } from '../src/shared/text.ts';
+import { freshness, headingId, pageLinks, snippet, uniqueHeadingId, setTask, smallestEdit } from '../src/shared/text.ts';
 import { Typist, type Who, until, wiki } from './helpers.ts';
 
 type Wiki = Awaited<ReturnType<typeof wiki>>;
@@ -164,9 +165,10 @@ describe('pages', () => {
     const b = await w.page(w.owner, { title: 'B' });
     w.db.tx(() => { for (let i = 0; i < 3000; i++) w.app.pages.create({ user: w.db.get<any>('SELECT * FROM users LIMIT 1'), via: 'web', scope: 'full' }, { space: w.team, parent: a, title: `Child ${i}` }); });
     const before = w.db.get<any>('SELECT max(updated_at) t, count(*) c FROM pages WHERE parent_id = ?', a);
-    const t = performance.now();
+    const rows = () => w.db.get<any>('SELECT total_changes() c')!.c as number;
+    const written = rows();
     assert.equal((await w.owner.post(`/pages/${a}/move`, { parent: b })).status, 200);
-    assert.ok(performance.now() - t < 500, 'moving 3,000 pages is quick');
+    assert.ok(rows() - written < 100, `moving 3,000 pages wrote ${rows() - written} rows`);
     assert.deepEqual(w.db.get<any>('SELECT max(updated_at) t, count(*) c FROM pages WHERE parent_id = ?', a), before);
     assert.equal((await w.owner.post(`/pages/${b}/move`, { parent: a })).status, 400, 'not inside itself');
     assert.equal((await w.owner.post(`/pages/${b}/move`, { parent: b })).status, 400);
@@ -219,6 +221,46 @@ describe('pages', () => {
     await w.owner.patch(`/pages/${p}`, { tags: ['#Weekly', 'weekly', 'notes'] });
     assert.deepEqual((await w.owner.get('/search?tag=weekly')).data.map((r: any) => r.title), ['会議の議事録']);
   });
+  it('finds composed and decomposed accents without rewriting the page', async () => {
+    const find = async (q: string) => (await w.owner.get(`/search?q=${encodeURIComponent(q)}`)).data;
+    for (const [stored, query] of [['é', 'e\u0301'], ['e\u0301', 'é']] as const) {
+      const title = `📌 Caf${stored}`;
+      const body = `Th${stored} and canap${stored}`;
+      const p = await w.page(w.owner, { title, body });
+      const name = `menu-sal${stored}`;
+      const upload = await w.owner.raw(`/api/pages/${p}/files?name=${encodeURIComponent(name)}`, { method: 'POST', body: 'menu' });
+      assert.equal(upload.status, 200);
+      const [byTitle] = await find(`Caf${query}`);
+      assert.equal(byTitle.id, p);
+      assert.equal(byTitle.title, '📌 Café');
+      assert.deepEqual(byTitle.titleMarks, [[3, 7]]);
+      const [byText] = await find(`canap${query}`);
+      assert.equal(byText.id, p);
+      assert.equal(byText.hit.text, 'Thé and canapé');
+      assert.deepEqual(byText.hit.marks, [[8, 14]]);
+      const [byFile] = await find(`l${query}`);
+      assert.equal(byFile.id, p);
+      assert.equal(byFile.file, 'menu-salé');
+      const saved = (await w.owner.get(`/pages/${p}`)).data;
+      assert.equal(saved.title, title);
+      assert.equal(saved.body, body);
+      assert.equal((await w.owner.del(`/pages/${p}`)).status, 200);
+    }
+  });
+  it('finds pages for questions in scripts that write vowels as marks', async () => {
+    await w.page(w.owner, { title: 'छुट्टी नीति', body: 'हर साल बीस दिन।' });
+    await w.page(w.owner, { title: 'ছুটির নিয়ম', body: 'বছরে কুড়ি দিন।' });
+    await w.page(w.owner, { title: 'วันลาพักร้อน', body: 'ปีละยี่สิบวัน' });
+    await w.page(w.owner, { title: '休暇のルール', body: '年に二十日です。' });
+    await w.page(w.owner, { title: 'Holiday rules', body: 'Twenty days a year.' });
+    const actor = { user: (await w.owner.get('/me')).data.user, via: 'web' as const, scope: 'full' as const };
+    const best = (question: string) => w.app.pages.related(actor, question, 6)[0]?.title;
+    assert.equal(best('छुट्टी कितने दिन की है?'), 'छुट्टी नीति');
+    assert.equal(best('ছুটির নিয়ম কী?'), 'ছুটির নিয়ম');
+    assert.equal(best('วันลาพักร้อนมีกี่วัน'), 'วันลาพักร้อน');
+    assert.equal(best('休暇は何日ですか'), '休暇のルール');
+    assert.equal(best('How many holidays do we get?'), 'Holiday rules');
+  });
   it('reports links that go nowhere, and shows who links here', async () => {
     const target = await w.page(w.owner, { title: 'Target' });
     const from = await w.page(w.owner, { title: 'From', body: `[t](/p/${target}) and [[Target]] and [[Nowhere Land]] and \`[[code]]\`` });
@@ -227,6 +269,30 @@ describe('pages', () => {
     assert.deepEqual(await broken(), ['Nowhere Land']);
     await w.owner.del(`/pages/${target}`);
     assert.equal((await broken()).length, 3);
+  });
+  it('finds a page with a # in its title, and still leads to a heading', async () => {
+    const guide = await w.page(w.owner, { title: 'C# guide' });
+    const handbook = await w.page(w.owner, { title: 'Handbook' });
+    const from = await w.page(w.owner, { title: 'Languages', body: '[[c# Guide]] and [[Handbook#Holidays]] and [[Handbook#Leave]] and [[Lost#One]] and [[lost#Two]] and [[#Here]]' });
+    const see = async (id: string) => (await w.owner.get(`/pages/${id}`)).data;
+    const missing = async () => (await w.owner.get('/care')).data.broken.find((b: any) => b.id === from)?.missing;
+    const leadsTo = async () => (await w.owner.get(`/spaces/${w.team}/map`)).data.links.filter((l: any) => l.a === from).map((l: any) => l.b).sort();
+    assert.deepEqual((await see(from)).links, { 'c# guide': guide, handbook, lost: null });
+    assert.deepEqual((await missing()).map((m: string) => m.toLowerCase()), ['lost']);
+    assert.deepEqual((await see(guide)).linkedFrom.map((l: any) => l.id), [from]);
+    assert.deepEqual((await see(handbook)).linkedFrom.map((l: any) => l.id), [from]);
+    assert.deepEqual(await leadsTo(), [guide, handbook].sort());
+
+    // A page called "C" does not take the link away, until the page with the whole title is gone.
+    const c = await w.page(w.owner, { title: 'C' });
+    assert.equal((await see(from)).links['c# guide'], guide);
+    assert.deepEqual((await see(c)).linkedFrom, []);
+    await w.owner.del(`/pages/${guide}`);
+    assert.deepEqual((await see(from)).links, { c, handbook, lost: null });
+    assert.deepEqual((await see(c)).linkedFrom.map((l: any) => l.id), [from]);
+    assert.deepEqual(await leadsTo(), [c, handbook].sort());
+    await w.owner.del(`/pages/${c}`);
+    assert.deepEqual((await missing()).map((m: string) => m.toLowerCase()).sort(), ['c', 'lost']);
   });
   it('stamps pages, and reminds the person who looks after them', async () => {
     const member = await w.invite('Kai Keeper');
@@ -249,6 +315,38 @@ describe('pages', () => {
     assert.equal((await m.patch(`/comments/${data.id}`, { body: 'changed' })).status, 403);
     await m.post(`/pages/${p}/comments`, { body: 'Reply', thread: data.id });
     assert.equal((await w.owner.get('/notices')).data[0].kind, 'reply');
+  });
+  it('notifies people added in a comment edit only once and only if they have access', async () => {
+    const author = await w.invite('Ari Writer');
+    const first = await w.invite('Jin Park');
+    const added = await w.invite('Mia Cole');
+    const guest = await w.invite('Gus Guest', 'guest');
+    const p = await w.page(w.owner);
+    assert.equal((await guest.get(`/pages/${p}`)).status, 404);
+    const { data } = await author.post(`/pages/${p}/comments`, { body: 'Ask @Jin Park' });
+    const edit = async (body: string) => assert.equal((await author.patch(`/comments/${data.id}`, { body })).status, 200);
+    const notices = async (who: Who) => w.db.all<{ kind: string }>('SELECT kind FROM notices WHERE user_id = ? AND page_id = ? ORDER BY id', await w.id(who), p).map((n) => n.kind);
+    const body = 'Ask @jin park, @Mia Cole, @Mia Cole, @Ari Writer, @Gus Guest and @Olga Owner';
+    assert.equal((await first.patch(`/comments/${data.id}`, { body })).status, 403);
+    assert.deepEqual(await notices(added), []);
+    await Promise.all([edit(body), edit(body)]);
+    assert.deepEqual(await notices(added), ['mention']);
+    // Notices sent before the update have no comment id. Retaining a name must still be quiet.
+    w.db.run('UPDATE notices SET comment_id = NULL WHERE user_id = ? AND page_id = ?', await w.id(first), p);
+    await edit('Still asking @Jin Park and @Mia Cole');
+    assert.deepEqual(await notices(first), ['mention']);
+    assert.deepEqual(await notices(author), []);
+    assert.deepEqual(await notices(guest), []);
+    assert.deepEqual(await notices(w.owner), ['comment']);
+    await edit('Ask later');
+    assert.equal((await w.owner.put(`/spaces/${w.team}/members/${await w.id(guest)}`, { role: 'view' })).status, 200);
+    await edit('Ask @Mia Cole and @Gus Guest again');
+    assert.deepEqual(await notices(guest), ['mention']);
+    assert.deepEqual(await notices(added), ['mention']);
+    assert.equal((await author.post(`/pages/${p}/comments`, { body: 'Another question for @Mia Cole' })).status, 200);
+    assert.deepEqual(await notices(added), ['mention', 'mention']);
+    assert.equal((await author.del(`/comments/${data.id}`)).status, 200);
+    assert.deepEqual(await notices(added), ['mention', 'mention']);
   });
 });
 
@@ -332,6 +430,32 @@ describe('suggestions', () => {
     assert.equal((await read.get(`/pages/${p}`)).status, 200);
     for (const r of [await read.post(`/pages/${p}/suggestions`, { body: 'x' }), await read.post(`/pages/${p}/comments`, { body: 'x' }), await write.post('/invites', { role: 'member' }), await write.post('/keys', { name: 'x', scope: 'write' }), await write.patch(`/spaces/${w.team}`, { name: 'x' }), await write.post(`/pages/${p}/shares`, {}), await write.post(`/pages/${p}/check`), await write.get('/activity'), await write.patch('/me', { name: 'x' })]) assert.equal(r.status, 403);
     assert.equal((await w.as({ authorization: 'Bearer wk_nope' }).get('/home')).status, 401);
+  });
+  it('ends a key on its last day, and says so', async () => {
+    const p = await w.page(w.owner);
+    const make = async (days?: unknown) => (await w.owner.post('/keys', { name: `for ${days} days`, scope: 'read', days })).data.key as string;
+    const [month, always] = [await make(30), await make()];
+    const as = (key: string) => w.as({ authorization: `Bearer ${key}` });
+    const mcp = (key: string) => as(key).raw('/mcp', { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }), headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' } });
+    const listed = async () => Object.fromEntries((await w.owner.get('/keys')).data.map((k: any) => [k.name, k.ends]));
+    const { 'for 30 days': ends, 'for undefined days': never } = await listed();
+    assert.ok(Math.abs(ends - Date.now() - 30 * 86_400_000) < 60_000);
+    assert.equal(never, null);
+    const later = (ms: number) => w.db.run('UPDATE tokens SET expires_at = ? WHERE name = ?', Date.now() + ms, 'for 30 days');
+    later(60_000);
+    assert.equal((await as(month).get(`/pages/${p}`)).status, 200, 'the last minute');
+    assert.equal((await mcp(month)).status, 200);
+    later(-1);
+    const r = await as(month).get(`/pages/${p}`);
+    assert.deepEqual([r.status, r.data.error], [401, 'This access key has ended. Make a new one in Settings.']);
+    assert.equal((await as(month).get('/me')).status, 401);
+    const m = await mcp(month);
+    assert.deepEqual([m.status, m.headers.get('www-authenticate'), /has ended/.test(await m.text())], [401, 'Bearer', true]);
+    assert.equal((await as(always).get(`/pages/${p}`)).status, 200);
+    for (const bad of [0, -5, 1.5, 4000, '30', 'x']) assert.equal((await w.owner.post('/keys', { name: 'x', scope: 'read', days: bad })).status, 400, String(bad));
+    const socket = new WebSocket(`${w.base.replace('http', 'ws')}/live/${p}`, { headers: { authorization: `Bearer ${month}`, origin: w.base } });
+    assert.equal(await new Promise((done) => { socket.on('unexpected-response', (_q, res) => done(res.statusCode)); socket.on('error', () => {}); }), 401);
+    assert.equal((await as(always).get(`/pages/${p}`)).status, 200, 'and the wiki is still running');
   });
 });
 
@@ -428,6 +552,60 @@ describe('files, public links, import and export', () => {
     assert.equal((await w.as({ cookie: r.headers.get('set-cookie')!.split(';')[0]! }).get(`/shared/${id}`)).data.page.body, 'classified');
     assert.equal((await w.as({ cookie: `wk_share_${id}=guess` }).get(`/shared/${id}`)).status, 401);
   });
+  it('fills in the date and name when a page starts from a template', async () => {
+    const body = 'Date: {{date}}\nBy: {{name}}\nIn code: `{{date}}` and {{ something }}\n```\n{{name}}\n```\n````md\n```\n{{name}}\n```\n````';
+    const template = await w.page(w.owner, { title: 'Meeting', body });
+    await w.owner.patch(`/pages/${template}`, { template: true });
+    const inZone = () => new Intl.DateTimeFormat('de-DE', { dateStyle: 'long', timeZone: 'Pacific/Kiritimati' }).format(new Date());
+    const before = inZone();
+    const made = await w.page(w.owner, { title: 'Meeting notes', from: template, fromTemplate: true, locale: 'de-DE', timeZone: 'Pacific/Kiritimati' });
+    const filled = (await w.owner.get(`/pages/${made}`)).data.body as string;
+    assert.ok(filled.includes(`Date: ${before}`) || filled.includes(`Date: ${inZone()}`), filled);
+    assert.ok(filled.includes('By: Olga Owner'), filled);
+    assert.ok(filled.includes('In code: `{{date}}` and {{ something }}'), filled);
+    assert.ok(filled.includes('```\n{{name}}\n```'), filled);
+    assert.ok(filled.endsWith('````md\n```\n{{name}}\n```\n````'), filled);
+    assert.equal((await w.owner.get(`/pages/${template}`)).data.body, body, 'the template still shows the placeholders');
+    const copy = await w.page(w.owner, { title: 'Meeting (copy)', from: template });
+    assert.equal((await w.owner.get(`/pages/${copy}`)).data.body, body, 'a plain copy is not filled in');
+  });
+  it('gives a copied page its own pictures and files', async () => {
+    const reader = await w.invite('Rita Reader');
+    const secret = (await w.owner.post('/spaces', { name: 'Secret', private: true })).data.id;
+    const first = await w.page(w.owner, { space: secret, title: 'Plan' });
+    const hidden = await w.page(w.owner, { space: secret, title: 'Hidden' });
+    const [pic, doc, , other] = await Promise.all([[first, 'cat.png', 'PNG'], [first, 'plan.txt', 'text'], [first, 'spare.txt', 'x'], [hidden, 'own.png', 'OWN']].map(async ([p, n, b]) => (await upload(p!, n!, b!)).json()));
+    await w.owner.put(`/pages/${first}/body`, { body: `![cat](${pic.url}) [plan](${doc.url}) ![again](${pic.url}) ![other](${other.url}) https://elsewhere.example${pic.url} /files/0000000000000000/gone.png` });
+    assert.equal((await reader.raw(pic.url)).status, 404, 'Rita cannot open the first page');
+
+    const copy = await w.page(w.owner, { title: 'Plan (copy)', from: first });
+    const { body, files } = (await w.owner.get(`/pages/${copy}`)).data;
+    const [cat, plan, again, own, away, gone] = body.match(/\/files\/\w+\/[\w.]+/g);
+    assert.deepEqual(files.map((f: any) => [f.name, f.size]).sort(), [['cat.png', 3], ['own.png', 3], ['plan.txt', 4]], 'only the files it uses, once each');
+    assert.ok(cat === again && cat !== pic.url && plan !== doc.url && own !== other.url);
+    assert.deepEqual([away, gone], [pic.url, '/files/0000000000000000/gone.png']);
+    const onDisk = (url: string) => statSync(join(w.dir, 'files', url.split('/')[2]!));
+    assert.equal(onDisk(cat).ino, onDisk(pic.url).ino, 'stored once');
+    assert.equal(await (await reader.raw(cat)).text(), 'PNG', 'everyone who can open the copy sees its pictures');
+    const share = (await w.owner.post(`/pages/${copy}/shares`, {})).data.link.split('/').pop();
+    assert.equal(await (await w.nobody.raw(`/s/${share}${cat}`)).text(), 'PNG');
+
+    assert.equal((await w.owner.del(`/pages/${first}`)).status, 200);
+    assert.equal((await w.owner.del(`/pages/${first}/forever`)).status, 200);
+    assert.equal((await w.owner.raw(pic.url)).status, 404);
+    assert.equal(await (await w.owner.raw(cat)).text(), 'PNG', 'the copy keeps its picture');
+  });
+  it('does not open a file through a copy to someone who could not open it', async () => {
+    const rob = await w.invite('Rob Reader');
+    const secret = (await w.owner.post('/spaces', { name: 'Closed', private: true })).data.id;
+    const f = await (await upload(await w.page(w.owner, { space: secret }), 'pay.txt', 'salaries')).json();
+    const open = await w.page(w.owner, { title: 'Open', body: `[pay](${f.url})` });
+    const copy = await w.page(rob, { title: 'Copy', from: open });
+    const page = (await rob.get(`/pages/${copy}`)).data;
+    assert.equal(page.body, `[pay](${f.url})`);
+    assert.deepEqual(page.files, []);
+    assert.equal((await rob.raw(f.url)).status, 404);
+  });
   it('brings in a folder of notes with its links and pictures', async () => {
     const space = (await w.owner.post('/spaces', { name: 'Imported' })).data.id;
     const zip = zipSync({
@@ -461,6 +639,9 @@ describe('files, public links, import and export', () => {
     const space = (await w.owner.post('/spaces', { name: 'Tags' })).data.id;
     const notes: Record<string, [string, string[]]> = {
       'One line': ['tags: [finance, "#payroll"]', ['finance', 'payroll']],
+      'Spaces in brackets': ['tags: [project alpha, beta]', ['beta', 'project alpha']],
+      'Quotes in brackets': ['tags: [\'project alpha\', "#beta", gamma]', ['beta', 'gamma', 'project alpha']],
+      'No brackets': ['tags: one two', ['one', 'two']],
       'List': ['tags:\n  - finance\n  - payroll', ['finance', 'payroll']],
       'Quotes and hashes': ['tags:\n- "#finance"\n- \'payroll\'  \nicon: 💶', ['finance', 'payroll']],
       'Between other lists': ['aliases:\n  - money\ntags:\n  - finance\nauthors:\n  - mia', ['finance']],
@@ -507,6 +688,15 @@ describe('files, public links, import and export', () => {
 });
 
 describe('small parts', () => {
+  it('gives every heading an address of its own, in any script', () => {
+    for (const [heading, id] of [
+      ['Time off (paid)', 'time-off-paid'], ['Größere Pausen & Urlaub', 'größere-pausen-urlaub'], ['❤️ Our <em>values</em>', 'our-values'], ['1️⃣ First step', '1-first-step'],
+      ['किताब', 'किताब'], ['कल', 'कल'], ['काल', 'काल'], ['วันหยุดที่บริษัท', 'วันหยุดที่บริษัท'],
+    ] as const) assert.equal(headingId(heading), id);
+    const used = new Set<string>();
+    assert.deepEqual(['Step', 'Step', 'Step 1'].map((h) => uniqueHeadingId(h, used)), ['step', 'step-1', 'step-1-1']);
+    assert.equal(headingId('Größe'.normalize('NFD')), headingId('Größe'), 'typed as one letter or as two');
+  });
   it('finds the smallest edit, never cutting an emoji in half', () => {
     let seed = 7;
     const rnd = (n: number) => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n;
@@ -521,7 +711,20 @@ describe('small parts', () => {
     }
   });
   it('finds page links but not ones inside code', () => {
-    assert.deepEqual(pageLinks('[a](/p/abc) [[Title#part|label]] [a](/p/abc)\n```\n[[no]]\n```\n`[[nor this]]` [[Yes]]'), [{ id: 'abc' }, { title: 'Title' }, { title: 'Yes' }]);
+    assert.deepEqual(pageLinks('[a](/p/abc) [[Title#part|label]] [a](/p/abc)\n```\n[[no]]\n```\n`[[nor this]]` [[Yes]]'), [{ id: 'abc' }, { title: 'Title', whole: 'Title#part' }, { title: 'Yes' }]);
+  });
+  it('shows and marks words with signs inside them, but not emphasis signs', () => {
+    const marked = (body: string, word: string) => {
+      const hit = snippet(body, [word]);
+      return { text: hit.text, marks: hit.marks.map(([a, b]) => hit.text.slice(a, b)) };
+    };
+    const around = marked(`${'filler words here. '.repeat(10)}Set MAX_SIZE before you start. ${'more filler. '.repeat(10)}`, 'MAX_SIZE');
+    assert.ok(around.text.includes('Set MAX_SIZE before'), around.text);
+    assert.deepEqual(around.marks, ['MAX_SIZE']);
+    for (const word of ['a*b', 'a#b', 'a|b', 'user__name', 'कि_ताब']) assert.deepEqual(marked(`the setting ${word} is on`, word).marks, [word], word);
+    const emphasis = marked('this is _emphasis_ and **bold**', 'emphasis');
+    assert.equal(emphasis.text, 'this is emphasis and bold');
+    assert.deepEqual(emphasis.marks, ['emphasis']);
   });
   it('ticks the right task, skipping ones inside code', () => {
     const md = '- [ ] a\n```\n- [ ] code\n```\n> 1. [x] b\n  - [ ] c';

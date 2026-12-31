@@ -1,14 +1,15 @@
 import { diffLines, diffWordsWithSpace } from 'diff';
-import { Bell, BellOff, Bold, Check as Tick, Code, Copy as CopyIcon, Ellipsis, FileText, FolderInput, History, Italic, LayoutTemplate, Link2, Lock, Menu as MenuIcon, MessageSquare, MessageSquarePlus, Paperclip, Pencil, Presentation, Printer, Share2, Smile, Sparkles, Star, Strikethrough, Trash2, X } from 'lucide';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { Bell, BellOff, Bold, Check as Tick, ClipboardCheck, Code, Copy as CopyIcon, Ellipsis, FileText, FolderInput, History, Italic, LayoutTemplate, Link2, Lock, Menu as MenuIcon, MessageSquare, MessageSquarePlus, Paperclip, Pencil, Plus, Presentation, Printer, Share2, Smile, Sparkles, Star, Strikethrough, Trash2, X } from 'lucide';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { EditorView } from '@codemirror/view';
 import { type Page, type Person, actions, ago, api, attempt, bump, count, day, exact, go, language, loadTree, pagePath, set, size, stampDay, state, t, toast, tx, use, useLoad } from './lib.ts';
 import { closedLabel, openLimits } from './limits.tsx';
 import { PrintDialog } from './tools.tsx';
+import { AskBanner, askToRead, suggestEdit } from './work.tsx';
 import type { LiveDoc, LiveStatus } from './livedoc.ts';
 import { enhance, render } from './markdown.ts';
 import { link, movePage, newPage, trashPage } from './shell.tsx';
-import { Avatar, Check, Choice, Copy, Dialog, Emoji, Field, Form, Icon, IconButton, Menu, close, confirmThen, isDark, open, px, useDark } from './ui.tsx';
+import { Avatar, Check, Choice, Copy, Dialog, Emoji, Field, Form, Icon, IconButton, Menu, close, confirmThen, copy, isDark, open, px, useDark } from './ui.tsx';
 
 /** Finished page text: safe HTML, colored code, diagrams, and links that open without a full reload. */
 export function Prose({ body, links, filesFrom, pageLink, onMissing, onTask }: { body: string; onTask?: (index: number, on: boolean) => Promise<unknown>; links?: Record<string, string | null>; filesFrom?: string; pageLink?: (id: string) => string; onMissing?: (title: string) => void }) {
@@ -85,15 +86,17 @@ function Loaded({ page }: { page: Page }) {
             <IconButton i={History} label={t('History')} on={panel === 'history'} onClick={() => setPanel(panel === 'history' ? '' : 'history')} />
             {page.canEdit && <IconButton i={Share2} label={t('Share')} onClick={() => open(<Share page={page} />)} />}
             <Menu label={t('More')} icon={Ellipsis} items={[
-              { text: t('Copy link'), icon: Link2, run: () => { void navigator.clipboard?.writeText(`${state.me!.base}/p/${page.id}`).then(() => toast(t('Link copied'))); } },
+              { text: t('Copy link'), icon: Link2, run: () => { void copy(`${state.me!.base}/p/${page.id}`, t('Link copied')); } },
               { text: page.following ? t('Stop following') : t('Follow changes'), icon: page.following ? BellOff : Bell, run: async () => { await attempt(() => api(`/pages/${page.id}/follow`, { method: 'PUT', body: { on: !page.following } }), page.following ? t('You no longer follow this page') : t('You will get a notice when this page changes')); bump(`page:${page.id}`); } },
               { text: t('Print or save as PDF'), icon: Printer, run: () => open(<PrintDialog page={page} />) },
               { text: t('Show as slides'), icon: Presentation, run: () => go(`/present/${page.id}`) },
               page.files.length > 0 && { text: t('Files on this page'), icon: Paperclip, run: () => open(<Files page={page} />) },
               ...actions.map((a) => ({ text: a.label, run: () => a.run({ id: page.id, title: page.title, body: page.body }) })),
-              { text: t('Copy as Markdown'), icon: CopyIcon, run: () => { void navigator.clipboard?.writeText(`# ${page.title}\n\n${page.body}`).then(() => toast(t('Copied'))); } },
+              { text: t('Copy as Markdown'), icon: CopyIcon, run: () => { void copy(`# ${page.title}\n\n${page.body}`); } },
               page.canEdit && { text: t('Make a copy'), icon: FileText, run: () => void newPage(page.space.id, page.parent, { title: `${page.title} (copy)`, from: page.id }) },
               page.canEdit && { text: page.template ? t('Stop using as a template') : t('Use as a template'), icon: LayoutTemplate, run: async () => { await change({ template: !page.template }); toast(page.template ? t('No longer a template') : t('Saved as a template')); } },
+              { text: t('Suggest an edit'), icon: MessageSquarePlus, run: () => suggestEdit(page) },
+              page.canEdit && { text: t('Ask people to read this'), icon: ClipboardCheck, run: () => askToRead(page) },
               page.canEdit && { text: t('Who can open it'), icon: Lock, run: () => openLimits(page) },
               page.canEdit && { text: t('Move'), icon: FolderInput, run: () => movePage(page, page.space.id) },
               page.canEdit && { text: t('Move to trash'), icon: Trash2, bad: true, run: () => trashPage(page) },
@@ -106,6 +109,7 @@ function Loaded({ page }: { page: Page }) {
         <article class="paper">
           {page.trashedAt && <div class="banner">{t('This page is in the trash.')}{' '}<button type="button" onClick={async () => { await attempt(() => api(`/pages/${page.id}/restore`, { method: 'POST' }), t('Put back')); bump(`page:${page.id}`); void loadTree(page.space.id); }}>{t('Put it back')}</button></div>}
           {page.openSuggestions > 0 && !editing && <button type="button" class="banner suggest" onClick={() => setPanel(panel === 'suggestions' ? '' : 'suggestions')}><Icon i={Sparkles} size={17} />{count(page.openSuggestions, '{0} suggested edit waiting for review', '{0} suggested edits waiting for review')}</button>}
+          {!editing && <AskBanner page={page} />}
           <Title page={page} editing={editing} change={change} />
           <p class="byline">{page.updatedBy && <><a class="who-link" {...link(`/person/${page.updatedBy.id}`)}><Avatar who={page.updatedBy} size={20} />{page.updatedBy.name}</a><span title={exact(page.updatedAt)}>{t('changed this {0}', ago(page.updatedAt))}</span>{page.updatedVia === 'ai' && <span class="ai-tag"><Icon i={Sparkles} size={12} />{t('using AI')}</span>}</>}{page.seenBy > 1 && <span class="seen" title={t('Opened at least once by this many people')}>{count(page.seenBy, 'Seen by {0} person', 'Seen by {0} people')}</span>}{page.template && <span class="tag">{t('Template')}</span>}</p>
           <Tags page={page} change={change} />
@@ -158,6 +162,7 @@ function Tags({ page, change }: { page: Page; change: (b: object) => Promise<unk
 function Editor({ page, onStatus, onRefused, onDone }: { page: Page; onStatus: (s: LiveStatus) => void; onRefused: (why: string) => void; onDone: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   const file = useRef<HTMLInputElement>(null);
+  const toolbar = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const live = useRef<LiveDoc | null>(null);
   const kit = useRef<typeof import('./editor.ts') | null>(null);
@@ -178,9 +183,14 @@ function Editor({ page, onStatus, onRefused, onDone }: { page: Page; onStatus: (
           view.current = ed.createEditor(box.current!, doc, page.id, {
             pickFile: () => file.current?.click(), done: onDone, draw: (src, replace) => void sketch(src, replace),
             select: (v) => {
-              const r = v.state.selection.main;
-              if (r.empty || !v.hasFocus) { setBubble(null); return; }
-              v.requestMeasure({ key: 'bubble', read: () => { const a = v.coordsAtPos(r.from); const b = v.coordsAtPos(r.to); const o = box.current!.getBoundingClientRect(); return a && b ? { x: Math.max(0, Math.min((a.left + (a.top === b.top ? b.left : o.right)) / 2 - o.left - 95, o.width - 200)), y: a.top - o.top - 46 } : null; }, write: (p) => setBubble(p) });
+              const active = () => !v.state.selection.main.empty && (v.hasFocus || toolbar.current?.contains(document.activeElement));
+              if (!active()) { setBubble(null); return; }
+              v.requestMeasure({ key: 'bubble', read: () => {
+                if (!active() || !box.current) return null;
+                const r = v.state.selection.main;
+                const a = v.coordsAtPos(r.from); const b = v.coordsAtPos(r.to); const o = box.current.getBoundingClientRect();
+                return a && b ? { x: Math.max(0, Math.min((a.left + (a.top === b.top ? b.left : o.right)) / 2 - o.left - 95, o.width - 200)), y: a.top - o.top - 46 } : null;
+              }, write: (p) => setBubble(p) });
             },
           });
           setReady(true);
@@ -197,12 +207,13 @@ function Editor({ page, onStatus, onRefused, onDone }: { page: Page; onStatus: (
     if (f) { const up = await attempt(() => api<{ url: string }>(`/pages/${page.id}/files?name=drawing.svg`, { raw: f })); if (up) replace(up.url); }
     view.current?.focus();
   };
-  const tool = (i: unknown, label: string, run: (v: EditorView, k: typeof import('./editor.ts')) => void) => <button type="button" aria-label={label} title={label} onMouseDown={(e) => { e.preventDefault(); if (view.current && kit.current) run(view.current, kit.current); }}><Icon i={i} size={16} /></button>;
+  const tool = (i: unknown, label: string, run: (v: EditorView, k: typeof import('./editor.ts')) => void) => <button type="button" aria-label={label} title={label} onMouseDown={(e) => e.preventDefault()} onClick={() => { if (view.current && kit.current) run(view.current, kit.current); }}><Icon i={i} size={16} /></button>;
   return (
     <div class="editor">
       {!ready && <p class="empty">{t('Opening the editor…')}</p>}
       <div ref={box} />
-      {bubble && <div class="bubble" style={{ left: px(bubble.x), top: px(bubble.y) }} role="toolbar" aria-label={t('Text style')}>
+      {bubble && <div class="bubble" ref={toolbar} style={{ left: px(bubble.x), top: px(bubble.y) }} role="toolbar" aria-label={t('Text style')}
+        onFocusOut={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setBubble(null); }}>
         {tool(Bold, t('Bold'), (v, k) => k.wrap(v, '**'))}{tool(Italic, t('Italic'), (v, k) => k.wrap(v, '*'))}{tool(Strikethrough, t('Strikethrough'), (v, k) => k.wrap(v, '~~'))}{tool(Code, t('Code'), (v, k) => k.wrap(v, '`'))}{tool(Link2, t('Link'), (v, k) => k.addLink(v))}
       </div>}
       <input type="file" multiple hidden ref={file} onChange={(e) => { const f = [...(e.currentTarget.files ?? [])]; e.currentTarget.value = ''; if (f.length && view.current && kit.current) void kit.current.uploadInto(view.current, page.id, f); }} />
@@ -226,7 +237,7 @@ function Selectable({ children, onQuote }: { children: any; onQuote: (q: string)
     document.addEventListener('selectionchange', f);
     return () => document.removeEventListener('selectionchange', f);
   }, []);
-  return <div class="selectable" ref={box}>{children}{at && <button type="button" class="bubble one" style={{ left: px(at.x), top: px(at.y) }} onMouseDown={(e) => { e.preventDefault(); onQuote(at.text); getSelection()?.removeAllRanges(); }}><Icon i={MessageSquarePlus} size={15} />{t('Comment')}</button>}</div>;
+  return <div class="selectable" ref={box}>{children}{at && <button type="button" class="bubble one" style={{ left: px(at.x), top: px(at.y) }} onMouseDown={(e) => e.preventDefault()} onClick={() => { onQuote(at.text); getSelection()?.removeAllRanges(); }}><Icon i={MessageSquarePlus} size={15} />{t('Comment')}</button>}</div>;
 }
 
 // ---------- the slip: who has checked this page, and when ----------
@@ -312,12 +323,51 @@ function One({ c, page }: { c: Comment; page: Page }) {
 }
 const FACES = ['👍', '❤️', '🎉', '😄', '👀', '🙏'];
 function Reactions({ c }: { c: Comment }) {
-  const [pick, setPick] = useState(false);
-  const set = (emoji: string, on: boolean) => { setPick(false); void attempt(() => api(`/comments/${c.id}/react`, { method: 'PUT', body: { emoji, on } })); };
+  const [pick, setPick] = useState<'quick' | 'other' | null>(null);
+  const [emoji, setEmoji] = useState('');
+  const box = useRef<HTMLDivElement>(null);
+  const addRef = useRef<HTMLButtonElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const refocus = useRef(false);
+  const shut = (restore = false) => {
+    refocus.current = restore;
+    setPick(null);
+    setEmoji('');
+  };
+  useEffect(() => {
+    if (!pick) {
+      if (refocus.current) { refocus.current = false; addRef.current?.focus(); }
+      return;
+    }
+    if (pick === 'other') inputRef.current?.focus();
+    const away = (e: Event) => { if (!box.current?.contains(e.target as globalThis.Node)) shut(); };
+    document.addEventListener('mousedown', away);
+    return () => document.removeEventListener('mousedown', away);
+  }, [pick]);
+  const set = async (next: string, on: boolean, keepOnError = false) => {
+    if (!keepOnError) shut();
+    const ok = await attempt(() => api(`/comments/${c.id}/react`, { method: 'PUT', body: { emoji: next, on } }));
+    if (keepOnError && ok !== undefined) shut(true);
+  };
+  const key = (e: KeyboardEvent) => {
+    if (pick && e.key === 'Escape' && !e.isComposing) { e.stopPropagation(); shut(true); }
+  };
   return (
-    <div class="reactions">
-      {c.reactions.map((r) => <button type="button" key={r.emoji} class={r.mine ? 'mine' : ''} aria-pressed={r.mine} title={r.names} onClick={() => set(r.emoji, !r.mine)}>{r.emoji} {r.count}</button>)}
-      {pick ? FACES.map((f) => <button type="button" key={`p${f}`} aria-label={f} onClick={() => set(f, true)}>{f}</button>) : <button type="button" class="add" aria-label={t('Add a reaction')} title={t('Add a reaction')} onClick={() => setPick(true)}><Icon i={Smile} size={14} /></button>}
+    <div class="reactions" ref={box} onKeyDown={key}>
+      {c.reactions.map((r) => <button type="button" key={r.emoji} class={r.mine ? 'mine' : ''} aria-pressed={r.mine} title={r.names} onClick={() => void set(r.emoji, !r.mine)}>{r.emoji} {r.count}</button>)}
+      {pick === 'quick' ? (
+        <>
+          {FACES.map((f) => <button type="button" key={`p${f}`} aria-label={f} onClick={() => void set(f, true)}>{f}</button>)}
+          <button type="button" class="add" aria-label={t('Another emoji')} title={t('Another emoji')} onClick={() => setPick('other')}><Icon i={Plus} size={14} /></button>
+        </>
+      ) : pick === 'other' ? (
+        <form class="emoji-form" onSubmit={(e) => { e.preventDefault(); const v = emoji.trim(); if (v) void set(v, true, true); }}>
+          <input ref={inputRef} class="emoji-in" value={emoji} maxLength={24} placeholder="🙂" aria-label={t('Another emoji')} title={t('Paste or type an emoji')} onInput={(e) => setEmoji(e.currentTarget.value)} />
+          <button type="submit" class="add" disabled={!emoji.trim()} aria-label={t('Add')} title={t('Add')}><Icon i={Tick} size={14} /></button>
+        </form>
+      ) : (
+        <button ref={addRef} type="button" class="add" aria-label={t('Add a reaction')} title={t('Add a reaction')} onClick={() => setPick('quick')}><Icon i={Smile} size={14} /></button>
+      )}
     </div>
   );
 }
@@ -325,6 +375,8 @@ function Say({ page, quote, thread, onSent, onDrop }: { page: Page; quote?: stri
   const ref = useRef<HTMLTextAreaElement>(null);
   const [people, setPeople] = useState<Person[]>([]);
   const [asked, setAsked] = useState<string | null>(null);
+  const [at, setAt] = useState(0);
+  const list = useId();
   useEffect(() => { if (quote || thread) ref.current?.focus(); void api<Person[]>('/people').then(setPeople, () => {}); }, []);
   const send = async () => {
     const body = ref.current!.value.trim();
@@ -332,13 +384,27 @@ function Say({ page, quote, thread, onSent, onDrop }: { page: Page; quote?: stri
     const ok = await attempt(() => api(`/pages/${page.id}/comments`, { body: { body, quote, thread } }));
     if (ok) { ref.current!.value = ''; onSent?.(); }
   };
-  const look = () => { const el = ref.current!; const m = /(?:^|\s)@([^@\n]{0,30})$/.exec(el.value.slice(0, el.selectionStart)); setAsked(m ? m[1]!.toLowerCase() : null); };
+  const look = () => { const el = ref.current!; const m = /(?:^|\s)@([^@\n]{0,30})$/.exec(el.value.slice(0, el.selectionStart)); setAsked(m ? m[1]!.toLowerCase() : null); setAt(0); };
   const match = asked === null ? [] : people.filter((p) => p.name.toLowerCase().includes(asked) && p.name.toLowerCase() !== asked).slice(0, 5);
+  const choose = (p: Person) => { const el = ref.current!; const end = el.selectionStart; const before = el.value.slice(0, end).replace(/@[^@\n]*$/, `@${p.name} `); el.value = before + el.value.slice(end); el.setSelectionRange(before.length, before.length); setAsked(null); };
+  const key = (e: KeyboardEvent) => {
+    if (e.isComposing || e.keyCode === 229) return; // still choosing Japanese or Chinese letters. Safari only says so with 229
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void send(); return; }
+    if (!match.length || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey) return;
+    if (e.key === 'ArrowDown') setAt((at + 1) % match.length);
+    else if (e.key === 'ArrowUp') setAt((at - 1 + match.length) % match.length);
+    else if (e.key === 'Enter' || e.key === 'Tab') choose(match[at]!);
+    else if (e.key === 'Escape') setAsked(null);
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
   return (
     <div class="say">
       {quote && <blockquote>{quote}<IconButton i={X} label={t('Remove quote')} onClick={onDrop} /></blockquote>}
-      <textarea ref={ref} rows={thread ? 2 : 3} placeholder={thread ? t('Reply') : t('Write a comment. Use @ to mention someone.')} aria-label={thread ? t('Reply') : t('Comment')} onInput={look} onBlur={() => setTimeout(() => setAsked(null), 150)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void send(); } }} />
-      {match.length > 0 && <div class="mentions">{match.map((p) => <button type="button" key={p.id} onMouseDown={(e) => { e.preventDefault(); const el = ref.current!; const at = el.selectionStart; const before = el.value.slice(0, at).replace(/@[^@\n]*$/, `@${p.name} `); el.value = before + el.value.slice(at); el.setSelectionRange(before.length, before.length); setAsked(null); }}><Avatar who={p} size={20} />{p.name}</button>)}</div>}
+      <textarea ref={ref} rows={thread ? 2 : 3} placeholder={thread ? t('Reply') : t('Write a comment. Use @ to mention someone.')} aria-label={thread ? t('Reply') : t('Comment')} onInput={look} onBlur={() => setTimeout(() => setAsked(null), 150)} onKeyDown={key}
+        aria-autocomplete="list" aria-controls={match.length ? list : undefined} aria-activedescendant={match.length ? `${list}-${at}` : undefined} />
+      {match.length > 0 && <div class="mentions" role="listbox" id={list} aria-label={t('People')}>{match.map((p, n) => <button type="button" key={p.id} role="option" id={`${list}-${n}`} aria-selected={n === at} tabIndex={-1} onMouseMove={() => setAt(n)} onMouseDown={(e) => { e.preventDefault(); choose(p); }}><Avatar who={p} size={20} />{p.name}</button>)}</div>}
       <button type="button" class="primary small" onClick={() => void send()}>{thread ? t('Reply') : t('Comment')}</button>
     </div>
   );
@@ -347,15 +413,32 @@ function Reply({ page, thread }: { page: Page; thread: string }) {
   const [on, setOn] = useState(false);
   return on ? <Say page={page} thread={thread} onSent={() => setOn(false)} /> : <button type="button" class="link" onClick={() => setOn(true)}>{t('Reply')}</button>;
 }
+/** Scrolls to the words of a comment. Bold text, links and code split a sentence into pieces, so this reads the page as one text and remembers which piece each letter came from. */
 function findText(quote: string) {
   const root = document.querySelector('.paper .prose');
   if (!root) return;
+  // Only letters and numbers count, so line breaks, and marks that an AI tool may quote from the Markdown, make no difference.
+  const skip = /[\p{L}\p{N}]/u.test(quote) ? /[^\p{L}\p{N}\p{M}]/u : /\s/;
+  const bare = (s: string) => [...s.toLowerCase()].filter((c) => !skip.test(c));
+  let text = '';
+  const pieces: { from: number; el: HTMLElement }[] = [];
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  const start = quote.slice(0, 40).toLowerCase();
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-    if ((n.textContent ?? '').replace(/\s+/g, ' ').toLowerCase().includes(start.slice(0, Math.max(8, Math.min(start.length, (n.textContent ?? '').trim().length))))) { const el = n.parentElement!; el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1800); return; }
+    const el = n.parentElement!;
+    if (el.closest('.copy, .anchor, svg, style')) continue;
+    const more = bare(n.textContent ?? '').join('');
+    if (more) pieces.push({ from: text.length, el });
+    text += more;
   }
-  toast(t('Those words are no longer on the page.'));
+  const words = bare(quote).join('');
+  // Someone may have changed the end of a long passage since. Its beginning is still the right place.
+  const start = bare(quote.slice(0, 40)).join('');
+  const [at, length] = text.includes(words) ? [text.indexOf(words), words.length] : [text.indexOf(start), start.length];
+  if (!length || at < 0) { toast(t('Those words are no longer on the page.')); return; }
+  const found = pieces.filter((p, n) => p.from < at + length && (pieces[n + 1]?.from ?? text.length) > at);
+  const blocks = new Set(found.map((p) => p.el.closest<HTMLElement>('p, li, h1, h2, h3, h4, h5, h6, td, th, pre, summary') ?? p.el));
+  [...blocks][0]!.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  for (const el of blocks) { el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1800); }
 }
 
 // ---------- history and suggestions ----------
@@ -387,7 +470,13 @@ export function Diff({ before, after }: { before: string; after: string }) {
 /** Everyone who typed while this version was made. */
 const writers = (v: any) => new Intl.ListFormat(language).format([v.who?.name ?? t('Someone'), ...v.with.map((p: Person) => p.name)]);
 function Versions({ page }: { page: Page }) {
-  const { data } = useLoad(() => api<any[]>(`/pages/${page.id}/history`), [page.id, page.updatedAt]);
+  const { data: newest, reload } = useLoad(() => api<any[]>(`/pages/${page.id}/history`), [page.id, page.updatedAt]);
+  const [older, setOlder] = useState<any[]>([]);
+  const [more, setMore] = useState(true);
+  useEffect(() => { setOlder([]); setMore(true); }, [newest]);
+  const data = newest && [...newest, ...older];
+  const all = !!newest && (newest.length < 100 || !more);
+  const showOlder = async () => { const next = await attempt(() => api<any[]>(`/pages/${page.id}/history?before=${data!.at(-1).id}`)); if (next) { setOlder((o) => [...o, ...next]); setMore(next.length === 100); } };
   const show = (v: any, newest: boolean) => {
     const View = () => {
       const { data: d, error } = useLoad(() => api<any>(`/pages/${page.id}/history/${v.id}`), []);
@@ -396,13 +485,13 @@ function Versions({ page }: { page: Page }) {
           {error && <p class="error">{error.message}</p>}
           {v.note && <p>{v.note}</p>}
           {d && <Diff before={d.before} after={d.body} />}
-          <div class="actions"><button type="button" class="plain" onClick={close}>{t('Close')}</button>{page.canEdit && !newest && d && <button type="button" class="primary" onClick={async () => { if (await attempt(() => api(`/pages/${page.id}/history/${v.id}`, { method: 'POST' }), t('The page is back to that version'))) { close(); bump(`page:${page.id}`); } }}>{t('Go back to this version')}</button>}</div>
+          <div class="actions">{page.canManage && !newest && d && <button type="button" class="plain bad" onClick={() => confirmThen(t('Delete this version?'), t('For when something ended up here that nobody should see, such as a password. It cannot be undone. Copies of the wiki made earlier still have it.'), t('Delete version'), async () => { await api(`/pages/${page.id}/history/${v.id}`, { method: 'DELETE' }); reload(); return true; })}>{t('Delete')}</button>}<button type="button" class="plain" onClick={close}>{t('Close')}</button>{page.canEdit && !newest && d && <button type="button" class="primary" onClick={async () => { if (await attempt(() => api(`/pages/${page.id}/history/${v.id}`, { method: 'POST' }), t('The page is back to that version'))) { close(); bump(`page:${page.id}`); } }}>{t('Go back to this version')}</button>}</div>
         </Dialog>
       );
     };
     open(<View />);
   };
-  return <div class="rows">{data?.map((v, n) => <button type="button" class="row" key={v.id} onClick={() => show(v, n === 0)}><Avatar who={v.who} size={28} /><span class="grow"><strong>{writers(v)}{(v.via === 'ai' || /^Accepted a suggestion from AI/.test(v.note)) && <span class="ai-tag"><Icon i={Sparkles} size={12} />{t('AI')}</span>}</strong><small>{v.note || (n === data.length - 1 ? t('Created the page') : v.via === 'import' ? t('Imported') : v.via === 'api' ? t('Changed it with a script') : t('Edited'))}</small></span><time title={exact(v.at)}>{ago(v.at)}</time></button>)}</div>;
+  return <><div class="rows">{data?.map((v, n) => <button type="button" class="row" key={v.id} onClick={() => show(v, n === 0)}><Avatar who={v.who} size={28} /><span class="grow"><strong>{writers(v)}{(v.via === 'ai' || /^Accepted a suggestion from AI/.test(v.note)) && <span class="ai-tag"><Icon i={Sparkles} size={12} />{t('AI')}</span>}</strong><small>{v.note || (all && n === data.length - 1 ? t('Created the page') : v.via === 'import' ? t('Imported') : v.via === 'api' ? t('Changed it with a script') : t('Edited'))}</small></span><time title={exact(v.at)}>{ago(v.at)}</time></button>)}</div>{newest && !all && <button type="button" class="spaced" onClick={() => void showOlder()}>{t('Show older versions')}</button>}</>;
 }
 export interface Suggestion { id: string; kind: 'edit' | 'new'; page: string | null; title: string; note: string; via: string; at: number; base: string; body: string; space: string; who: Person | null }
 export function SuggestionCard({ g, canEdit, onDone }: { g: Suggestion; canEdit: boolean; onDone: () => void }) {
@@ -440,7 +529,7 @@ function Share({ page }: { page: Page }) {
           <div class="pair"><Choice label={t('Works for')} name="days" options={[['7', t('7 days')], ['30', t('30 days')], ['', t('Until I turn it off')]]} value="30" /><Field label={t('Password (if you want one)')} name="password" type="text" autocomplete="off" minLength={4} /></div>
           <Check label={t('Include the pages inside this one')} name="subpages" />
         </Form>)}
-      {data && data.length > 0 && <><h3>{t('Links that work now')}</h3><div class="rows">{data.map((s) => <div class="row" key={s.id}><span class="grow"><small>{[t('Made by {0} {1}', s.by, ago(s.at)), s.expires && t('ends {0}', ago(s.expires)), s.password && t('needs a password'), s.subpages && t('with pages inside')].filter(Boolean).join(', ')}</small></span><button type="button" onClick={() => void navigator.clipboard?.writeText(s.link).then(() => toast(t('Link copied')))}>{t('Copy')}</button><button type="button" class="plain bad" onClick={async () => { await attempt(() => api(`/shares/${s.id}`, { method: 'DELETE' }), t('Link turned off')); setMade(''); reload(); }}>{t('Turn off')}</button></div>)}</div></>}</> : <p class="quiet">{t('Public links are switched off for this wiki.')}</p>}
+      {data && data.length > 0 && <><h3>{t('Links that work now')}</h3><div class="rows">{data.map((s) => <div class="row" key={s.id}><span class="grow"><small>{[t('Made by {0} {1}', s.by, ago(s.at)), s.expires && t('ends {0}', ago(s.expires)), s.password && t('needs a password'), s.subpages && t('with pages inside')].filter(Boolean).join(', ')}</small></span><button type="button" onClick={() => void copy(s.link, t('Link copied'))}>{t('Copy')}</button><button type="button" class="plain bad" onClick={async () => { await attempt(() => api(`/shares/${s.id}`, { method: 'DELETE' }), t('Link turned off')); setMade(''); reload(); }}>{t('Turn off')}</button></div>)}</div></>}</> : <p class="quiet">{t('Public links are switched off for this wiki.')}</p>}
     </Dialog>
   );
 }

@@ -173,8 +173,8 @@ const COLORS = ['#2f6b4b', '#8a4b0c', '#336789', '#7a3f6b', '#5b4a8c', '#5f6414'
 const DAY = 86_400_000;
 
 /** Rules an admin sets for everyone. */
-export interface Rules { twoStep: boolean; signOutDays: number; publicLinks: boolean; spaces: 'everyone' | 'admins'; exports: 'readers' | 'managers' }
-export const RULES: Rules = { twoStep: false, signOutDays: 30, publicLinks: true, spaces: 'everyone', exports: 'readers' };
+export interface Rules { twoStep: boolean; signOutDays: number; publicLinks: boolean; spaces: 'everyone' | 'admins'; exports: 'readers' | 'managers'; /** Days until something in the trash is deleted for good. 0 keeps it. */ trashDays: number }
+export const RULES: Rules = { twoStep: false, signOutDays: 30, publicLinks: true, spaces: 'everyone', exports: 'readers', trashDays: 0 };
 export interface From { ip: string; agent: string; way: string }
 export interface Session { id: string; hash: string; made_at: number; seen_at: number; ip: string; agent: string; way: string }
 
@@ -218,9 +218,10 @@ export class People {
   }
   sessions(userId: string): Session[] { return this.db.all<Session>('SELECT id, hash, made_at, seen_at, ip, agent, way FROM sessions WHERE user_id = ? AND expires_at > ? ORDER BY seen_at DESC', userId, Date.now()); }
   fromKey(key: string): { user: User; scope: Actor['scope']; id: string; name: string } | undefined {
-    const t = this.db.get<any>('SELECT id, user_id, scope, name, used_at FROM tokens WHERE hash = ?', sha(key));
+    const t = this.db.get<any>('SELECT id, user_id, scope, name, used_at, expires_at FROM tokens WHERE hash = ?', sha(key));
     const user = t && this.byId(t.user_id);
     if (!user || user.disabled) return undefined;
+    if (t.expires_at !== null && t.expires_at <= Date.now()) throw new Fail(401, 'This access key has ended. Make a new one in Settings.');
     if (!t.used_at || Date.now() - t.used_at > 60_000) this.db.run('UPDATE tokens SET used_at = ? WHERE id = ?', Date.now(), t.id);
     return { user, scope: t.scope, id: t.id, name: t.name };
   }

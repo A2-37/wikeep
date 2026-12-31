@@ -1,0 +1,1212 @@
+[
+  {
+    "title": "Renaming a page breaks the [[links]] to it",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "bug",
+      "typescript",
+      "links"
+    ],
+    "body": "A page says `See [[Handbook]]`. When someone renames the page to `Team handbook`, the link turns into one to a page that does not exist. Links made from the menu keep working, because they use the page's address, but typed and imported links often use the title.\n\n**Where to look**\n\n- `src/server/pages.ts`\n- `src/server/search.ts`\n- `src/shared/text.ts`\n\n**Done when**\n\n- [ ] After a rename, links with the old title still open the page\n- [ ] The text of a page someone is editing is not overwritten\n- [ ] Another page that really has the old title is not mixed up with it\n- [ ] A test covers a rename and a second page with the same title\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Tell people who are mentioned when a comment is edited",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "bug",
+      "good first issue",
+      "typescript",
+      "comments"
+    ],
+    "body": "Write a comment, notice that you forgot `@Mia`, and add her name with **Edit**. Mia never hears about it, because only new comments look for names.\n\n**Where to look**\n\n- `src/server/pages.ts`\n- `test/server.test.ts`\n\n**Done when**\n\n- [ ] People added in an edit get one notice\n- [ ] People who were already told do not get a second one\n- [ ] Someone who cannot open the page is not told\n- [ ] A test covers these cases\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Sort prices with a decimal comma correctly in CSV tables",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "bug",
+      "good first issue",
+      "javascript",
+      "csv"
+    ],
+    "body": "In a CSV table, `99,50` is read as 9950 and `1.234,56` as 1.23456, because every comma is removed. This is how prices are written in most of Europe, so sorting by price gives a wrong order.\n\n**Where to look**\n\n- `src/plugins/csv/client.js`\n- `test/browser.mjs`\n\n**Done when**\n\n- [ ] `99,50`, `1.234,56` and `1,234.56` are sorted by their real value\n- [ ] The whole column decides which form is used, so `1,234` is not guessed one by one\n- [ ] Text and empty cells sort as before\n- [ ] A test covers both forms\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Let a page be dropped below the last one",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "bug",
+      "good first issue",
+      "typescript",
+      "frontend"
+    ],
+    "body": "In the sidebar, a page can be dropped before another page or into it. There is no place to drop it after the last one, so the last position can be reached only through the menu.\n\n**Where to look**\n\n- `src/client/shell.tsx`\n- `src/client/style.css`\n\n**Done when**\n\n- [ ] Dropping on the lower edge of the last page puts it after that page\n- [ ] A line shows where it will land\n- [ ] Dropping before and into a page works as today\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Use each person's own day for tasks that are due",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "bug",
+      "typescript",
+      "tasks",
+      "timezone"
+    ],
+    "body": "The server decides what is due today with the date in UTC. In India the number next to **Tasks** and the notice come up to five and a half hours late, and in California they come the evening before.\n\n**Where to look**\n\n- `src/server/work.ts`\n- `src/client/work.tsx`\n- `src/server/app.ts`\n\n**Done when**\n\n- [ ] Due and late tasks follow the time zone of each person\n- [ ] The number in the sidebar and the list of tasks agree\n- [ ] Someone who has never signed in from a browser gets a sensible default\n- [ ] Tests cover a zone ahead of UTC and one behind it\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Send emails in the language of the person",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "email",
+      "i18n"
+    ],
+    "body": "Everyone chooses a language in the settings, but emails about mentions, tasks and invites are always in English. For many people the email is the first thing they see of the wiki.\n\n**Where to look**\n\n- `src/server/outgoing.ts`\n- `src/client/words`\n- `words.mjs`\n\n**Done when**\n\n- [ ] Notices, invites and password emails use the language of the person who gets them\n- [ ] An invite to someone new uses the language of the wiki or of the person who invites\n- [ ] The sentences live next to the others, and the test for missing words covers them\n- [ ] English is used if a sentence is missing\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Paste formatted text from Word, Google Docs and websites",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "editor",
+      "markdown"
+    ],
+    "body": "When you copy a passage with headings, bold words, links and a list, only the plain text arrives in the editor. The importer already turns HTML into Markdown.\n\n**Where to look**\n\n- `src/client/editor.ts`\n- `src/client/convert.ts`\n\n**Done when**\n\n- [ ] Headings, bold, italic, links, lists and tables are kept\n- [ ] Pasting with Ctrl+Shift+V gives plain text\n- [ ] Code copied from an editor is not changed\n- [ ] Hidden text and styles from Word are left out\n- [ ] Undo takes back the whole paste in one step\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Turn cells pasted from a spreadsheet into a table",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "good first issue",
+      "typescript",
+      "editor"
+    ],
+    "body": "Cells copied from Excel or Google Sheets arrive as words with tabs between them. People then have to build the table by hand.\n\n**Where to look**\n\n- `src/client/editor.ts`\n\n**Done when**\n\n- [ ] Two or more columns become a Markdown table, with the first row as the heading\n- [ ] A `|` inside a cell does not break the table\n- [ ] Inside a code block nothing is changed\n- [ ] Undo brings back the plain text\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Add and remove rows and columns in a table",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "editor",
+      "tables"
+    ],
+    "body": "While you edit a page, a table is plain text with lines and dashes. Adding a column means changing every row by hand.\n\n**Where to look**\n\n- `src/client/editor.ts`\n- `src/client/style.css`\n\n**Done when**\n\n- [ ] Rows and columns can be added, removed and moved with buttons or a menu\n- [ ] Tab goes to the next cell, and in the last cell adds a row\n- [ ] It works with the keyboard and together with other people who edit the same table\n- [ ] New words are added to all files in `src/client/words`\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Choose the icon of a page from a list of emoji",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "frontend",
+      "emoji"
+    ],
+    "body": "The icon of a page or space has to be typed or pasted. Many people do not know how to type an emoji on a computer.\n\n**Where to look**\n\n- `src/client/page.tsx`\n- `src/client/ui.tsx`\n- `src/client/style.css`\n\n**Done when**\n\n- [ ] A click on the icon opens a list that can be searched\n- [ ] It works with the keyboard and on a phone\n- [ ] An icon can be removed\n- [ ] The list is loaded only when it is opened\n- [ ] New words are added to all files in `src/client/words`\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "React to a comment with any emoji",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "good first issue",
+      "typescript",
+      "comments"
+    ],
+    "body": "A comment can be answered with six emoji. The server already accepts any other one.\n\n**Where to look**\n\n- `src/client/page.tsx`\n\n**Done when**\n\n- [ ] The six common ones stay one click away\n- [ ] A further button lets you choose any other\n- [ ] A reaction someone else used can be joined with a click, as today\n- [ ] New words are added to all files in `src/client/words`\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Show which words on a page have comments",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "frontend",
+      "comments"
+    ],
+    "body": "A comment can quote words from the page, but the page itself does not show it. You find out only when you open the list of comments.\n\n**Where to look**\n\n- `src/client/page.tsx`\n- `src/client/style.css`\n\n**Done when**\n\n- [ ] Commented words are marked quietly, also across bold text and links\n- [ ] A click opens the comment\n- [ ] Resolved comments are not marked\n- [ ] Public links and printed pages show no marks\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Keep a comment that was not sent yet",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "good first issue",
+      "typescript",
+      "comments"
+    ],
+    "body": "If you close the comments or open another page while you write, the text is gone without a question.\n\n**Where to look**\n\n- `src/client/page.tsx`\n\n**Done when**\n\n- [ ] The text is there again when you come back to the page\n- [ ] Sending or emptying the field removes it\n- [ ] Answers in different threads do not mix\n- [ ] It works in a browser that does not allow storage, but without keeping the text\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Tell people what happened to their suggestion",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "good first issue",
+      "typescript",
+      "notifications"
+    ],
+    "body": "Someone suggests an edit, and a week later it is accepted or declined. The person who suggested it hears nothing.\n\n**Where to look**\n\n- `src/server/pages.ts`\n- `src/client/shell.tsx`\n- `src/server/outgoing.ts`\n\n**Done when**\n\n- [ ] The person gets a notice when the edit is accepted or declined\n- [ ] A decline can hold a short reason\n- [ ] Someone who decides on their own suggestion gets no notice\n- [ ] A test covers both answers\n- [ ] New words are added to all files in `src/client/words`\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Accept only a part of a suggested edit",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "ai",
+      "review"
+    ],
+    "body": "A suggestion can be accepted or declined as a whole. AI tools often change five places at once, of which four are good.\n\n**Where to look**\n\n- `src/client/page.tsx`\n- `src/server/pages.ts`\n- `test/server.test.ts`\n\n**Done when**\n\n- [ ] Each changed place can be switched on or off before accepting\n- [ ] The history says that only a part was accepted\n- [ ] If the page has changed since, the same safe message appears as today\n- [ ] Tests cover one of several changes\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Mark a notice as unread",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "good first issue",
+      "typescript",
+      "notifications"
+    ],
+    "body": "All notices count as read one and a half seconds after the list is opened. If you only wanted to look, you cannot find later what you still have to answer.\n\n**Where to look**\n\n- `src/client/shell.tsx`\n- `src/server/pages.ts`\n- `src/server/app.ts`\n\n**Done when**\n\n- [ ] A single notice can be marked as unread and as read\n- [ ] The number in the sidebar is right afterwards\n- [ ] Opening the page of a notice marks it as read\n- [ ] New words are added to all files in `src/client/words`\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Choose which notices to get by email",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "email",
+      "notifications"
+    ],
+    "body": "Email notices can only be on or off. Many people want an email when someone mentions them, but not for every change of a page they follow.\n\n**Where to look**\n\n- `src/client/screens.tsx`\n- `src/server/outgoing.ts`\n- `src/server/db.ts`\n\n**Done when**\n\n- [ ] Each kind of notice can be switched on or off for email\n- [ ] The list inside the wiki stays complete\n- [ ] People who use the setting today keep what they have\n- [ ] A test covers one kind that is off\n- [ ] New words are added to all files in `src/client/words`\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Send a summary once a week",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "email"
+    ],
+    "body": "People who do not open the wiki every day miss new pages. One email a week with what is new, what waits for them and what is popular would bring them back.\n\n**Where to look**\n\n- `src/server/outgoing.ts`\n- `src/server/work.ts`\n- `src/client/screens.tsx`\n\n**Done when**\n\n- [ ] It is off until a person switches it on\n- [ ] It names only pages the person may open\n- [ ] A week without news sends nothing\n- [ ] It has a link to switch it off\n- [ ] A test covers a page that the person may not open\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Offer new pages of a space as a feed",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "rss",
+      "api"
+    ],
+    "body": "Feed readers and many chat tools can follow a site through Atom or RSS. The wiki has no feed.\n\n**Where to look**\n\n- `src/server/app.ts`\n- `src/server/pages.ts`\n- `docs/api.md`\n\n**Done when**\n\n- [ ] A space has an Atom feed with new and changed pages\n- [ ] A person gets a private address that can be replaced at any time\n- [ ] The feed shows only what this person may open\n- [ ] The guide describes it, and tests cover the access\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Show a title when a public link is shared in chat",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "sharing"
+    ],
+    "body": "A public link that is posted in Slack, WhatsApp or Teams shows only the name of the app, because every address gets the same first page.\n\n**Where to look**\n\n- `src/server/app.ts`\n- `src/client/index.html`\n\n**Done when**\n\n- [ ] The title of the page and the name of the team appear in the preview\n- [ ] A page with a password shows nothing about its content\n- [ ] Special characters in a title cannot break the page\n- [ ] Search engines are told not to list the page, unless someone wants it\n- [ ] Tests cover an open link and one with a password\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Change the end date of a public link",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "good first issue",
+      "typescript",
+      "sharing"
+    ],
+    "body": "A public link works for 7 days, 30 days or until it is turned off. To give someone another week, you have to make a new link and send it again.\n\n**Where to look**\n\n- `src/client/page.tsx`\n- `src/server/app.ts`\n\n**Done when**\n\n- [ ] The end can be moved for a link that still works\n- [ ] Any day can be chosen when a link is made\n- [ ] A link that has ended does not come back to life\n- [ ] The change is in the activity list, and tests cover it\n- [ ] New words are added to all files in `src/client/words`\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Show the headings of a long page on public links",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "good first issue",
+      "typescript",
+      "sharing"
+    ],
+    "body": "Inside the wiki, a long page has a list of its headings. Someone who opens the same page through a public link has to scroll.\n\n**Where to look**\n\n- `src/client/screens.tsx`\n- `src/client/page.tsx`\n\n**Done when**\n\n- [ ] Pages with more than one heading show the list on wide screens\n- [ ] A click goes to the heading, and the address can be copied\n- [ ] Pages inside a shared page keep their own list\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Start a template with today's date",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "good first issue",
+      "typescript",
+      "templates"
+    ],
+    "body": "Templates are copied as they are. For meeting notes, everybody types the date and their name first.\n\n**Where to look**\n\n- `src/server/pages.ts`\n- `src/client/shell.tsx`\n\n**Done when**\n\n- [ ] `{{date}}` and `{{name}}` in a template are filled in when a page is made from it\n- [ ] The date follows the language and time zone of the person\n- [ ] The template itself still shows the placeholders\n- [ ] Text such as `{{ something }}` in code stays as it is\n- [ ] A test covers it\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Look at a template before using it",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "good first issue",
+      "typescript",
+      "templates"
+    ],
+    "body": "The list of templates shows only icons and titles. To find the right one, you have to make a page and delete it again.\n\n**Where to look**\n\n- `src/client/shell.tsx`\n\n**Done when**\n\n- [ ] Choosing a template shows its text before the page is made\n- [ ] The list can be searched when there are many\n- [ ] It works with the keyboard and on a phone\n- [ ] New words are added to all files in `src/client/words`\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Write a set of starter templates",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "documentation",
+      "good first issue",
+      "templates",
+      "no code"
+    ],
+    "body": "A new wiki has a welcome page but no templates. Good examples would help a team to start: meeting notes, a decision, a how-to, a project, the first week of a new colleague.\n\nThis is mostly writing, not programming.\n\n**Where to look**\n\n- `src/server/welcome.ts`\n- `CONTRIBUTING.md`\n\n**Done when**\n\n- [ ] There are three to five short templates in plain English\n- [ ] They show what the wiki can do, such as tasks with a person and a day\n- [ ] A team can delete them like any other page\n- [ ] It is decided whether they are added to every new wiki or only on request\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Copy a page together with the pages inside it",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "backend"
+    ],
+    "body": "**Make a copy** copies one page. A project handbook with ten pages inside has to be copied one page at a time.\n\n**Where to look**\n\n- `src/server/pages.ts`\n- `src/server/files.ts`\n- `src/client/page.tsx`\n\n**Done when**\n\n- [ ] The dialog asks whether the pages inside are copied too\n- [ ] Links between the copied pages lead to the copies\n- [ ] Pictures and files belong to the copies\n- [ ] Pages the person may not open are left out, and the person is told\n- [ ] Tests cover links and files\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Move or delete several pages at once",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "frontend"
+    ],
+    "body": "After an import, many pages are often in the wrong place. Each one has to be moved or put in the trash alone.\n\n**Where to look**\n\n- `src/client/shell.tsx`\n- `src/server/pages.ts`\n\n**Done when**\n\n- [ ] Several pages can be chosen in the sidebar, also with the keyboard\n- [ ] They can be moved, tagged or put in the trash together\n- [ ] Undo brings all of them back\n- [ ] If one is not allowed, the message names it\n- [ ] New words are added to all files in `src/client/words`\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Empty the trash with one button",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "good first issue",
+      "typescript",
+      "frontend"
+    ],
+    "body": "Pages in the trash can be deleted for good only one at a time, or by themselves after 30 or 90 days.\n\n**Where to look**\n\n- `src/client/shell.tsx`\n- `src/server/pages.ts`\n- `src/server/app.ts`\n\n**Done when**\n\n- [ ] A button deletes everything in the trash of a space that the person may delete\n- [ ] It asks first and says how many pages it means\n- [ ] Files are removed from the disk too\n- [ ] The activity list has an entry, and a test covers it\n- [ ] New words are added to all files in `src/client/words`\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Show starred pages in the sidebar",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "good first issue",
+      "typescript",
+      "frontend"
+    ],
+    "body": "Starred pages are only on the home page. People star the pages they need every day, so they should be one click away.\n\n**Where to look**\n\n- `src/client/shell.tsx`\n- `src/client/page.tsx`\n\n**Done when**\n\n- [ ] Starred pages have their own part above the spaces, which can be closed\n- [ ] It is hidden while nothing is starred\n- [ ] A star that is set or removed shows up at once\n- [ ] New words are added to all files in `src/client/words`\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Search with filters for person, space and date",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "search"
+    ],
+    "body": "Search shows the best 20 pages. In a large wiki you often know a little more, such as who wrote it or that it was this year.\n\n**Where to look**\n\n- `src/server/search.ts`\n- `src/client/shell.tsx`\n- `src/server/app.ts`\n\n**Done when**\n\n- [ ] Results can be limited to a space, a tag, a person and a time\n- [ ] All results can be opened on their own page with an address that can be shared\n- [ ] Typing is as fast as before in a wiki with 20,000 pages\n- [ ] Pages a person may not open are never counted\n- [ ] Tests cover each filter\n- [ ] New words are added to all files in `src/client/words`\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Find words inside PDF and Word files",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "search",
+      "pdf"
+    ],
+    "body": "Search finds a file by its name. A contract called `scan-2026.pdf` cannot be found by what is in it.\n\n**Where to look**\n\n- `src/server/search.ts`\n- `src/server/files.ts`\n- `src/server/db.ts`\n\n**Done when**\n\n- [ ] The text of PDF, Word and plain text files can be found\n- [ ] A result shows the page, the file and the words around the match\n- [ ] Reading a file does not slow the wiki down, and a broken file does no harm\n- [ ] Old files are read in the background after the update\n- [ ] It can be switched off, and tests cover the access\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Stop an answer while the AI is writing",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "good first issue",
+      "typescript",
+      "ai"
+    ],
+    "body": "In **Ask the wiki**, you have to wait until the answer is finished, even if you see at once that the question was wrong. With an AI on your own computer this can take a minute.\n\n**Where to look**\n\n- `src/client/tools.tsx`\n- `src/server/ask.ts`\n\n**Done when**\n\n- [ ] A button stops the answer, and what was written stays\n- [ ] The request to the AI service ends too, so it costs nothing more\n- [ ] Leaving the page does the same\n- [ ] The next question works as usual\n- [ ] New words are added to all files in `src/client/words`\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Ask only one space",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "ai",
+      "search"
+    ],
+    "body": "**Ask the wiki** looks through every space. A question about holidays in one country then gets an answer from the page of another country.\n\n**Where to look**\n\n- `src/server/ask.ts`\n- `src/server/search.ts`\n- `src/client/tools.tsx`\n\n**Done when**\n\n- [ ] A space can be chosen before asking\n- [ ] The choice stays for the next questions\n- [ ] Only pages the person may open are used, as today\n- [ ] A test covers a page in another space\n- [ ] New words are added to all files in `src/client/words`\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Save an answer as a page",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "good first issue",
+      "typescript",
+      "ai"
+    ],
+    "body": "A good answer from **Ask the wiki** is gone when you reload the page. It could become a page for others.\n\n**Where to look**\n\n- `src/client/tools.tsx`\n- `src/client/shell.tsx`\n\n**Done when**\n\n- [ ] A button makes a page with the question as its title, the answer and links to its sources\n- [ ] The history shows that AI was used\n- [ ] The answer can also be copied as Markdown\n- [ ] New words are added to all files in `src/client/words`\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Let AI tools read the comments on a page",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "good first issue",
+      "typescript",
+      "ai"
+    ],
+    "body": "An AI tool can write a comment through MCP, but it cannot read any. If you ask it to work through the open comments, it cannot see them.\n\n**Where to look**\n\n- `src/server/mcp.ts`\n- `test/mcp.test.ts`\n\n**Done when**\n\n- [ ] A tool lists the comments of a page with their thread, quote, person and state\n- [ ] Open comments come first, and long lists are cut off with a note\n- [ ] A key sees only what its owner may open\n- [ ] A test covers a page that may not be opened\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Give AI tools the list of open tasks",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "ai",
+      "mcp"
+    ],
+    "body": "Tasks from all pages are gathered in one list, but AI tools cannot see it. \"What do I still have to do this week?\" needs a search through many pages.\n\n**Where to look**\n\n- `src/server/mcp.ts`\n- `src/server/work.ts`\n- `test/mcp.test.ts`\n\n**Done when**\n\n- [ ] A tool lists open tasks with the page, person and day\n- [ ] It can be limited to the owner of the key and to a time\n- [ ] A tool can mark a task as done, but only with a key that may write\n- [ ] Tests cover the access\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Hide long parts of a page behind a heading",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "good first issue",
+      "typescript",
+      "editor"
+    ],
+    "body": "Long lists of details make a page hard to read. `<details>` works in Markdown, but nobody finds it, and the editor shows only the raw text.\n\n**Where to look**\n\n- `src/client/editor.ts`\n- `src/client/markdown.ts`\n- `src/client/style.css`\n\n**Done when**\n\n- [ ] The `/` menu has an entry for a part that can be opened and closed\n- [ ] It works with lists, tables and code inside\n- [ ] A printed page shows it open\n- [ ] A link to a heading inside opens it\n- [ ] New words are added to all files in `src/client/words`\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Support footnotes",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "good first issue",
+      "typescript",
+      "markdown"
+    ],
+    "body": "Text such as `Water boils at 100 degrees.[^1]` shows the raw sign. Footnotes are common in Markdown and work on GitHub.\n\n**Where to look**\n\n- `src/client/markdown.ts`\n- `src/client/style.css`\n\n**Done when**\n\n- [ ] `[^1]` becomes a small number that leads to the note at the end, and back\n- [ ] Notes that nobody points to and numbers without a note do no harm\n- [ ] They work in slides, in printed pages and on public links\n- [ ] A test covers them\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Enlarge a picture with a click",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "good first issue",
+      "typescript",
+      "frontend"
+    ],
+    "body": "A wide picture or diagram is made smaller to fit the page, and small text in it cannot be read. You have to open the picture in a new tab.\n\n**Where to look**\n\n- `src/client/page.tsx`\n- `src/client/style.css`\n- `src/client/ui.tsx`\n\n**Done when**\n\n- [ ] A click shows the picture as large as the window\n- [ ] Escape and a click outside close it, and the focus goes back\n- [ ] It works with diagrams and drawings, on a phone and with the keyboard\n- [ ] A picture that is a link still opens the link\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Give a picture a width and a caption",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "editor",
+      "markdown"
+    ],
+    "body": "Pictures are always as wide as the page. A small icon or a photo of a person looks too big, and there is no place for a line below it.\n\n**Where to look**\n\n- `src/client/editor.ts`\n- `src/client/markdown.ts`\n- `src/client/style.css`\n\n**Done when**\n\n- [ ] The width can be changed in the editor and is kept in the text of the page\n- [ ] A caption appears below the picture\n- [ ] The page stays readable as plain Markdown, also after an export\n- [ ] Old pages look as before\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Use the full width of the screen for a page",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "good first issue",
+      "typescript",
+      "frontend"
+    ],
+    "body": "Text is easiest to read in a narrow column, but a table with ten columns has to be moved from side to side.\n\n**Where to look**\n\n- `src/client/page.tsx`\n- `src/server/db.ts`\n- `src/client/style.css`\n\n**Done when**\n\n- [ ] A page can be set to full width in its menu, for everyone\n- [ ] Text without tables stays easy to read\n- [ ] Phones and printed pages are not changed\n- [ ] New words are added to all files in `src/client/words`\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "List the keyboard shortcuts",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "good first issue",
+      "typescript",
+      "accessibility"
+    ],
+    "body": "There are shortcuts for search, editing, bold text, links and more, but they are written nowhere in the app.\n\n**Where to look**\n\n- `src/client/shell.tsx`\n- `src/client/ui.tsx`\n- `src/client/editor.ts`\n\n**Done when**\n\n- [ ] `?` opens a list, but not while someone is typing\n- [ ] It is also in the menu, so people with a phone or mouse find it\n- [ ] It shows the right keys for Mac and for other systems\n- [ ] The list and the real shortcuts cannot drift apart unnoticed\n- [ ] New words are added to all files in `src/client/words`\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Move through the page tree with the arrow keys",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "frontend",
+      "accessibility"
+    ],
+    "body": "With the keyboard, every page and every button in the sidebar is one more press of Tab. In a space with 200 pages, the content is out of reach.\n\n**Where to look**\n\n- `src/client/shell.tsx`\n\n**Done when**\n\n- [ ] Tab goes into the tree once and out again\n- [ ] Arrow keys move, open and close, and Home and End go to the first and last page\n- [ ] A screen reader hears the level and whether a page is open\n- [ ] The menu of a page can be opened with the keyboard\n- [ ] The browser test covers it\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Add a profile picture",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "frontend"
+    ],
+    "body": "People are shown as one or two letters in a color. In a team with three people called Anna, a picture helps.\n\n**Where to look**\n\n- `src/client/screens.tsx`\n- `src/server/files.ts`\n- `src/client/ui.tsx`\n\n**Done when**\n\n- [ ] A person can upload and remove a picture\n- [ ] It is made small in the browser, and data such as the place it was taken is removed\n- [ ] Letters are shown where there is no picture\n- [ ] Only signed-in people can load it\n- [ ] Tests cover the size and the access\n- [ ] New words are added to all files in `src/client/words`\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Sign in with a passkey",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "security"
+    ],
+    "body": "Passwords can be stolen with a false page. Passkeys cannot, and phones and computers support them today.\n\n**Where to look**\n\n- `src/server/signin.ts`\n- `src/server/app.ts`\n- `src/client/screens.tsx`\n\n**Done when**\n\n- [ ] A person can add several passkeys, name them and remove them\n- [ ] Signing in works without a password\n- [ ] The address of the wiki is checked, also behind a proxy\n- [ ] The last way to sign in cannot be removed by accident\n- [ ] Tests cover a good sign-in and a reused answer\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Speaker notes for slides",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "slides"
+    ],
+    "body": "Pages can be shown as slides, but there is no place for what you want to say. People keep a second page open next to it.\n\n**Where to look**\n\n- `src/client/tools.tsx`\n- `src/client/style.css`\n\n**Done when**\n\n- [ ] Notes can be written on the page and are not shown on the slides\n- [ ] A second window shows the notes, the next slide and the time\n- [ ] The two windows stay on the same slide\n- [ ] The normal page shows the notes in a quiet way\n- [ ] New words are added to all files in `src/client/words`\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Import a GitHub wiki",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "import",
+      "github"
+    ],
+    "body": "Many open-source projects have a wiki on GitHub. It is a folder of Markdown files, but its links have no ending, and the order of the pages is in `_Sidebar.md`.\n\n**Where to look**\n\n- `src/server/files.ts`\n- `src/client/convert.ts`\n\n**Done when**\n\n- [ ] A zip of a GitHub wiki becomes pages with working links\n- [ ] `Home.md` comes first, and `_Sidebar.md` gives the order where possible\n- [ ] `_Sidebar.md` and `_Footer.md` do not become pages of their own\n- [ ] Titles such as `Getting-Started` turn into `Getting Started`\n- [ ] A test covers a small wiki\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Provide a Helm chart for Kubernetes",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "kubernetes",
+      "docker",
+      "deployment"
+    ],
+    "body": "There are guides for Docker Compose and systemd. Companies that use Kubernetes have to write everything themselves, and it is easy to start two copies on the same data by mistake.\n\n**Where to look**\n\n- `docs/run.md`\n- `.github/workflows/ci.yml`\n\n**Done when**\n\n- [ ] A chart starts one copy with a volume that is kept\n- [ ] Two copies on the same data are not possible, also during an update\n- [ ] The address, storage, secrets and Ingress with WebSockets can be set\n- [ ] It runs without root rights and uses `/healthz`\n- [ ] CI checks the chart, and the guide shows an example\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Check the Japanese translation with a native speaker",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "translation",
+      "good first issue",
+      "no code",
+      "i18n"
+    ],
+    "body": "The translations were made by a machine, and nobody who speaks Japanese has read them all. Some sentences may be too stiff or use a word that people do not use in software.\n\nNo programming is needed. The English sentence is on the left and the translation on the right. A part of the file is welcome too.\n\n**Where to look**\n\n- `src/client/words/ja.json`\n\n**Done when**\n\n- [ ] The sentences were read by someone who speaks Japanese well\n- [ ] The same word is used for the same thing everywhere\n- [ ] Gaps such as `{0}` stay in place\n- [ ] `npm test` passes\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Check the Spanish translation with a native speaker",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "translation",
+      "good first issue",
+      "no code",
+      "i18n"
+    ],
+    "body": "The translations were made by a machine, and nobody who speaks Spanish has read them all. Some sentences may sound strange or fit only one country.\n\nNo programming is needed. The English sentence is on the left and the translation on the right. A part of the file is welcome too.\n\n**Where to look**\n\n- `src/client/words/es.json`\n\n**Done when**\n\n- [ ] The sentences were read by someone who speaks Spanish well\n- [ ] The words are understood in Spain and in Latin America\n- [ ] The same word is used for the same thing everywhere\n- [ ] Gaps such as `{0}` stay in place, and `npm test` passes\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Search for a tag that has a space in its name",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "bug",
+      "typescript",
+      "search",
+      "tags",
+      "good first issue"
+    ],
+    "body": "In the search window, `#design` finds all pages with that tag. A tag can also be called `project alpha`, but `#project alpha` looks for the tag `project` together with the word `alpha` and finds nothing.\n\n**Where to look**\n\n- `src/client/shell.tsx`\n- `test/browser.mjs`\n\n**Done when**\n\n- [ ] A tag with a space can be found from the search window\n- [ ] `#design logo` still means the tag `design` and the word `logo`\n- [ ] Typing `#` suggests tags that exist\n- [ ] The browser test covers a tag with a space\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Give a group a new name",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "admin",
+      "good first issue"
+    ],
+    "body": "A group can be created and deleted, but not renamed. When a team changes its name, an admin has to make a new group, add everyone again and set the access to each space again.\n\n**Where to look**\n\n- `src/server/app.ts`\n- `src/client/admin.tsx`\n- `test/server.test.ts`\n\n**Done when**\n\n- [ ] An admin can change the name of a group\n- [ ] Members and access to spaces stay the same\n- [ ] Two groups cannot have the same name\n- [ ] The change is in the activity list, and a test covers it\n- [ ] New words are added to all files in `src/client/words`\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Bold and italic break when a space is selected too",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "bug",
+      "typescript",
+      "editor",
+      "markdown",
+      "good first issue"
+    ],
+    "body": "On Windows, a double click often selects a word and the space after it. The bold button then writes `**word **`. This is not bold in Markdown, so the stars stay visible on the page.\n\n**Where to look**\n\n- `src/client/editor.ts`\n\n**Done when**\n\n- [ ] Spaces at both ends stay outside the signs\n- [ ] A second click takes the signs away again\n- [ ] It works the same for italic, crossed out text and code\n- [ ] A selection of only spaces changes nothing\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Delete a file that is no longer needed",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "files",
+      "storage"
+    ],
+    "body": "**Files on this page** lists every upload, but none can be removed. A wrong or private file stays on the server until the whole page is deleted for good.\n\n**Where to look**\n\n- `src/server/files.ts`\n- `src/server/app.ts`\n- `src/client/page.tsx`\n- `test/server.test.ts`\n\n**Done when**\n\n- [ ] Someone who can edit the page can delete a file\n- [ ] The app warns if the file is still used in the text\n- [ ] The file is removed from the disk\n- [ ] The change is in the activity list, and tests cover the access\n- [ ] New words are added to all files in `src/client/words`\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Jump to a page number while showing slides",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "slides",
+      "frontend",
+      "good first issue"
+    ],
+    "body": "During a talk someone asks: \"Can you go back to the slide with the costs?\" Today you have to press the arrow key many times.\n\n**Where to look**\n\n- `src/client/tools.tsx`\n- `test/browser.mjs`\n\n**Done when**\n\n- [ ] Typing a number and Enter goes to that slide\n- [ ] A key or button shows all slides as small pictures to choose from\n- [ ] It works with touch and keyboard\n- [ ] New words are added to all files in `src/client/words`\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Keep the current slide when the page is reloaded",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "slides",
+      "frontend",
+      "good first issue"
+    ],
+    "body": "The address does not say which slide is open. After a reload the talk starts again at the first one, and nobody can send a link to one slide.\n\n**Where to look**\n\n- `src/client/tools.tsx`\n\n**Done when**\n\n- [ ] The number of the slide is part of the address\n- [ ] A link opens that slide\n- [ ] The back button of the browser leaves the slides and does not step through each one\n- [ ] A number that is too large shows the last slide\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Save slides as a PDF",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "slides",
+      "pdf"
+    ],
+    "body": "A page can be printed, and it can be shown as slides, but the slides cannot be printed. People who missed a talk usually ask for a file with one slide on each page.\n\n**Where to look**\n\n- `src/client/tools.tsx`\n- `src/client/style.css`\n\n**Done when**\n\n- [ ] Printing from the slides gives one slide on each page, in landscape\n- [ ] Colors, pictures, diagrams and code look like on the screen\n- [ ] A crowded slide is made smaller, as today\n- [ ] The normal way to print a page is not changed\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Do not jump to the end while an answer is written",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "bug",
+      "typescript",
+      "ai",
+      "frontend",
+      "good first issue"
+    ],
+    "body": "While **Ask the wiki** writes an answer, the page moves to its end with every new word. If you scroll up to read the beginning, you are pulled down again at once.\n\n**Where to look**\n\n- `src/client/tools.tsx`\n\n**Done when**\n\n- [ ] The page follows the answer only while its end is in view\n- [ ] After scrolling up, it stays where it is\n- [ ] A new question brings its answer into view\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Keep the conversation when leaving Ask the wiki",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "ai",
+      "frontend"
+    ],
+    "body": "Open a source from an answer and go back: the questions and answers are gone. This makes it hard to check a source and then ask more.\n\n**Where to look**\n\n- `src/client/tools.tsx`\n- `src/client/lib.ts`\n\n**Done when**\n\n- [ ] The conversation is still there after opening a page and going back\n- [ ] A button starts a new one\n- [ ] It is kept only in this browser window and is gone after signing out\n- [ ] New words are added to all files in `src/client/words`\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Filter tasks by space",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "tasks",
+      "frontend",
+      "good first issue"
+    ],
+    "body": "The list **Everyone's** holds the tasks of all spaces. In a company with ten teams, nobody can use it. The server can already limit the list to one space, but the app has no button for it.\n\n**Where to look**\n\n- `src/client/work.tsx`\n- `src/server/work.ts`\n\n**Done when**\n\n- [ ] A space can be chosen above the list\n- [ ] The choice stays after a reload\n- [ ] Only spaces the person may open are offered\n- [ ] New words are added to all files in `src/client/words`\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Choose the day of a task from a calendar",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "tasks",
+      "editor"
+    ],
+    "body": "The day of a task is written like `2027-01-31`. Hardly anyone types this form by habit, and `31.01.2027` is not recognized.\n\n**Where to look**\n\n- `src/client/editor.ts`\n\n**Done when**\n\n- [ ] The `/` menu has an entry for a day, with today, tomorrow and next week at the top\n- [ ] A calendar opens for any other day\n- [ ] It starts the week on the day that is usual for the language\n- [ ] It works with the keyboard, and writes the form that is used today\n- [ ] New words are added to all files in `src/client/words`\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Repeat a task every week or month",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "tasks",
+      "self-hosted"
+    ],
+    "body": "Many tasks come back, such as a report on the first day of each month. Now they have to be written again each time.\n\nPlease suggest here how it should look in the text of a page before you write the code.\n\n**Where to look**\n\n- `src/shared/text.ts`\n- `src/server/work.ts`\n- `src/client/work.tsx`\n- `test/server.test.ts`\n\n**Done when**\n\n- [ ] A short form such as `every month` after the day is recognized\n- [ ] Ticking the task sets the next day and leaves a trace in the history\n- [ ] The end of a month is handled, so the 31st works in February\n- [ ] The text is still clear for people who read it as Markdown\n- [ ] Tests cover weeks, months and a late task\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "See your tasks in your calendar",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "tasks",
+      "calendar",
+      "api"
+    ],
+    "body": "Tasks with a day are only in the wiki. Google Calendar, Outlook and Apple Calendar can all follow an address with an iCalendar file.\n\n**Where to look**\n\n- `src/server/work.ts`\n- `src/server/app.ts`\n- `src/client/screens.tsx`\n- `docs/api.md`\n\n**Done when**\n\n- [ ] A person gets a private address with their open tasks\n- [ ] Each entry has the text, the day and a link to the page\n- [ ] The address can be replaced, and stops working when the account is closed\n- [ ] Pages the person may not open any more are left out\n- [ ] Tests cover the access\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Remind only people who have not confirmed yet",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "notifications",
+      "good first issue"
+    ],
+    "body": "**Please read this** has the button **Ask again**. It asks everyone, also the people who have already confirmed, and their confirmation is lost.\n\n**Where to look**\n\n- `src/server/work.ts`\n- `src/client/work.tsx`\n- `test/server.test.ts`\n\n**Done when**\n\n- [ ] A button reminds only those who are missing\n- [ ] Confirmations that exist stay\n- [ ] It can be used once a day at most\n- [ ] A test covers a person who confirmed and one who did not\n- [ ] New words are added to all files in `src/client/words`\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Save the list of people who confirmed a page",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "export",
+      "compliance",
+      "good first issue"
+    ],
+    "body": "Companies often have to prove that everyone has read a safety rule. The list is only on the screen, so people take pictures of it.\n\n**Where to look**\n\n- `src/client/work.tsx`\n- `src/server/work.ts`\n- `src/server/app.ts`\n\n**Done when**\n\n- [ ] The list can be saved as a CSV file with the name, the state and the time\n- [ ] Names that start with `=`, `+`, `-` or `@` cannot run as a formula\n- [ ] Only people who can see the list today can save it\n- [ ] A test covers the content\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Change the width of the sidebar",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "frontend",
+      "good first issue"
+    ],
+    "body": "The sidebar is always 274 pixels wide. Long titles in deep levels are cut off, and on a small laptop the sidebar takes too much room.\n\n**Where to look**\n\n- `src/client/shell.tsx`\n- `src/client/style.css`\n\n**Done when**\n\n- [ ] The edge can be dragged, and also moved with the arrow keys\n- [ ] A double click goes back to the normal width\n- [ ] The width is remembered in this browser\n- [ ] Phones are not changed\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Filter the page tree by typing",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "frontend",
+      "self-hosted"
+    ],
+    "body": "Search looks through everything. Often you know the space and a part of the title, and only want to see where the page is in the tree.\n\n**Where to look**\n\n- `src/client/shell.tsx`\n\n**Done when**\n\n- [ ] A field above the tree hides pages that do not match\n- [ ] The pages above a match stay visible\n- [ ] It is quick with 5,000 pages\n- [ ] Escape brings the whole tree back, with the same parts open as before\n- [ ] New words are added to all files in `src/client/words`\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Links to the next and previous page",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "frontend",
+      "good first issue"
+    ],
+    "body": "A handbook is often read from start to end. At the end of a page, readers have to find the next one in the sidebar, which is hidden on a phone.\n\n**Where to look**\n\n- `src/client/page.tsx`\n- `src/server/pages.ts`\n\n**Done when**\n\n- [ ] Below the text are links to the page before and after, in the order of the tree\n- [ ] Pages the reader may not open are skipped\n- [ ] They are not printed\n- [ ] It also works on public links that include the pages inside\n- [ ] New words are added to all files in `src/client/words`\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Show the start of a page when pointing at a link",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "frontend",
+      "self-hosted"
+    ],
+    "body": "To find out what is behind a link, you have to open it and go back. A small window with the title and the first lines would be enough.\n\n**Where to look**\n\n- `src/client/page.tsx`\n- `src/server/app.ts`\n\n**Done when**\n\n- [ ] It appears after a short wait and closes with Escape\n- [ ] It works with the keyboard and does nothing on touch screens\n- [ ] A page the reader may not open shows nothing about it\n- [ ] Pages are not counted as visited\n- [ ] Moving the mouse over many links does not send many requests\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Show pages about the same topic",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "search",
+      "self-hosted"
+    ],
+    "body": "At the end of a page there are only pages that link to it. The search index can also find pages with similar words, as **Ask the wiki** does for a question.\n\n**Where to look**\n\n- `src/server/search.ts`\n- `src/client/page.tsx`\n- `src/server/app.ts`\n\n**Done when**\n\n- [ ] Up to five similar pages are shown below the text\n- [ ] The page itself and pages that are already linked are left out\n- [ ] Only pages the reader may open appear\n- [ ] Opening a page is not slower in a wiki with 20,000 pages\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Use a part of one page inside another",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "markdown",
+      "editor"
+    ],
+    "body": "The same address, price or warning is often needed on many pages. When it changes, some copies are forgotten.\n\nPlease agree on the way to write it here first.\n\n**Where to look**\n\n- `src/client/markdown.ts`\n- `src/client/editor.ts`\n- `src/server/pages.ts`\n\n**Done when**\n\n- [ ] A page or one of its headings can be shown inside another page\n- [ ] A reader who may not open the source sees only a short note\n- [ ] Two pages that show each other do not run forever\n- [ ] The export and the printed page hold the text\n- [ ] Public links do not reveal a page that is not shared\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Add a list of contents inside the text",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "markdown",
+      "editor",
+      "good first issue"
+    ],
+    "body": "On wide screens, the headings are listed at the side. On a phone and in a printed page the list is missing, and an author cannot decide to show it.\n\n**Where to look**\n\n- `src/client/markdown.ts`\n- `src/client/editor.ts`\n\n**Done when**\n\n- [ ] The `/` menu has an entry for a list of contents\n- [ ] It shows the headings of the page as links and changes with them\n- [ ] It works in printed pages and on public links\n- [ ] New words are added to all files in `src/client/words`\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Save a chart or diagram as a picture",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "charts",
+      "export"
+    ],
+    "body": "Charts, diagrams and drawings often end up in an email or a presentation. The only way is a picture of the screen, which is not sharp.\n\n**Where to look**\n\n- `src/client/markdown.ts`\n- `src/client/draw.ts`\n- `src/plugins/chart/client.js`\n\n**Done when**\n\n- [ ] A button saves the picture as SVG or PNG\n- [ ] Colors are right in both, also when the app is dark\n- [ ] Letters are readable on computers without the font\n- [ ] It works for charts, Mermaid diagrams and drawings\n- [ ] New words are added to all files in `src/client/words`\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Draw charts with bars from left to right",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "javascript",
+      "charts",
+      "good first issue"
+    ],
+    "body": "Bars stand upright, and their names are below them. Long names such as `Customer support` do not fit and overlap when there are more than a few.\n\n**Where to look**\n\n- `src/plugins/chart/client.js`\n- `src/plugins/chart/style.css`\n\n**Done when**\n\n- [ ] A type such as `rows` draws the bars from left to right\n- [ ] Long names can be read\n- [ ] Several values for one name, and values below zero, work\n- [ ] A screen reader hears the same as for the other charts\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Move cards on a board by dragging",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "javascript",
+      "boards",
+      "self-hosted"
+    ],
+    "body": "A board shows columns with cards. To move a card from **To do** to **Done**, you have to edit the page and move the line.\n\n**Where to look**\n\n- `src/plugins/board/client.js`\n- `src/client/markdown.ts`\n- `docs/plugins.md`\n\n**Done when**\n\n- [ ] A card can be dragged to another column, if the reader may edit the page\n- [ ] It also works with the keyboard and by touch\n- [ ] The text of the page is changed as if it had been edited, with an entry in the history\n- [ ] Two people who move cards at the same time do not lose a change\n- [ ] The guide for plugins says how a block can change its own text\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Filter the rows of a CSV table",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "javascript",
+      "csv",
+      "good first issue"
+    ],
+    "body": "A CSV table can be sorted, but not searched. In a list of 300 devices, sorting does not help much.\n\n**Where to look**\n\n- `src/plugins/csv/client.js`\n\n**Done when**\n\n- [ ] A field above longer tables hides rows that do not match\n- [ ] The number of rows shown is announced to screen readers\n- [ ] Sorting works together with the filter\n- [ ] Printed pages show all rows\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Find and replace inside the editor",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "editor",
+      "self-hosted"
+    ],
+    "body": "The editor has no search of its own. The search of the browser finds only what is on the screen in a long page, because the rest is not drawn, and it cannot replace.\n\n**Where to look**\n\n- `src/client/editor.ts`\n- `package.json`\n\n**Done when**\n\n- [ ] Ctrl+F finds words in the whole page while editing\n- [ ] Replacing one or all is possible, and one undo takes it back\n- [ ] It looks like the rest of the app and works in all languages\n- [ ] Other people who edit at the same time are not disturbed\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Write a page as a draft first",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "publishing",
+      "self-hosted"
+    ],
+    "body": "A new page is visible to everyone in the space from the first word. Many people write in another program first, because they do not want others to see half a page.\n\n**Where to look**\n\n- `src/server/pages.ts`\n- `src/server/core.ts`\n- `src/client/page.tsx`\n- `src/client/shell.tsx`\n- `test/server.test.ts`\n\n**Done when**\n\n- [ ] A draft is seen only by its author and the people they invite\n- [ ] It is marked clearly in the tree\n- [ ] It appears nowhere else for others: not in search, lists, feeds, Ask or AI tools\n- [ ] Publishing it tells the people who follow the space\n- [ ] Tests cover each place where it could leak\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Warn when a page with the same title exists",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "frontend",
+      "good first issue"
+    ],
+    "body": "Two people often write a page about the same thing. Nothing tells them that `Holidays` exists already.\n\n**Where to look**\n\n- `src/client/page.tsx`\n- `src/server/pages.ts`\n\n**Done when**\n\n- [ ] When a title is typed, a short note links to a page in the same space that has the same one\n- [ ] The note does not stop anyone from keeping the title\n- [ ] Pages the person may not open are not mentioned\n- [ ] New words are added to all files in `src/client/words`\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Invite several people at once by email",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "email",
+      "admin"
+    ],
+    "body": "Each invite is a link that the admin has to copy and send. For a team of 30, this takes a long time.\n\n**Where to look**\n\n- `src/server/app.ts`\n- `src/client/admin.tsx`\n- `src/server/outgoing.ts`\n- `test/server.test.ts`\n\n**Done when**\n\n- [ ] Several addresses can be pasted, separated by commas or lines\n- [ ] Each person gets an email with their own link\n- [ ] Addresses that have an account already or are not valid are listed\n- [ ] It cannot be used to send many emails to strangers, so there is a limit\n- [ ] Tests cover a mixed list\n- [ ] New words are added to all files in `src/client/words`\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Let a guest account end on a day",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "security",
+      "admin"
+    ],
+    "body": "Guests are often customers or people who help for a few months. Nobody remembers to close their account.\n\n**Where to look**\n\n- `src/server/db.ts`\n- `src/server/app.ts`\n- `src/client/admin.tsx`\n- `test/server.test.ts`\n\n**Done when**\n\n- [ ] An admin can set the last day when inviting and later\n- [ ] After that day, the guest cannot sign in, and their access keys stop\n- [ ] The person who invited them gets a notice a week before\n- [ ] The day can be moved, and the change is in the activity list\n- [ ] Tests cover the last day and the one after\n- [ ] New words are added to all files in `src/client/words`\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Change the order of the spaces",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "frontend",
+      "self-hosted"
+    ],
+    "body": "The spaces in the sidebar cannot be moved. The one you need every day may be at the bottom.\n\n**Where to look**\n\n- `src/client/shell.tsx`\n- `src/server/db.ts`\n- `src/server/app.ts`\n\n**Done when**\n\n- [ ] Each person can put the spaces in their own order\n- [ ] It works by dragging, and also with a menu\n- [ ] The order is the same on every device\n- [ ] New spaces appear in a place where they are noticed\n- [ ] New words are added to all files in `src/client/words`\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Archive a space",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "admin",
+      "self-hosted"
+    ],
+    "body": "A finished project fills the sidebar and the search results. Deleting it is too much, because someone may need it later.\n\n**Where to look**\n\n- `src/server/db.ts`\n- `src/server/app.ts`\n- `src/client/screens.tsx`\n- `src/client/shell.tsx`\n- `test/server.test.ts`\n\n**Done when**\n\n- [ ] An archived space can be read, but not changed\n- [ ] It is out of the sidebar and comes last in search\n- [ ] It sends no reminders to check pages\n- [ ] Someone who manages it can bring it back\n- [ ] Tests cover that nobody can write, also with an access key\n- [ ] New words are added to all files in `src/client/words`\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Copy a link to one comment",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "comments",
+      "frontend",
+      "good first issue"
+    ],
+    "body": "You can send someone a page, but not a comment on it. In a long discussion they have to search for it. Notices and emails also open only the page.\n\n**Where to look**\n\n- `src/client/page.tsx`\n- `src/server/outgoing.ts`\n\n**Done when**\n\n- [ ] The menu of a comment has **Copy link**\n- [ ] The link opens the comments and shows the right one\n- [ ] Notices and emails use it too\n- [ ] A comment that was deleted gives a friendly message\n- [ ] New words are added to all files in `src/client/words`\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Send news to Google Chat",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "integrations",
+      "webhooks",
+      "good first issue"
+    ],
+    "body": "News about pages can go to Slack, Mattermost, Discord, Teams or your own program. Companies that use Google Workspace often have Google Chat, which also has incoming webhooks.\n\n**Where to look**\n\n- `src/server/outgoing.ts`\n- `src/client/admin.tsx`\n- `docs/email-and-chat.md`\n- `test/server.test.ts`\n\n**Done when**\n\n- [ ] Google Chat can be chosen in the settings\n- [ ] The title is a link to the page\n- [ ] Names and titles cannot mention everyone by accident\n- [ ] The guide has a short part about it, and a test covers the message\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Make large photos smaller before uploading",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "files",
+      "mobile"
+    ],
+    "body": "A photo from a phone has 5 to 10 MB. A page with ten of them is slow to open, and the disk fills up.\n\n**Where to look**\n\n- `src/client/editor.ts`\n\n**Done when**\n\n- [ ] Photos wider than needed are made smaller in the browser\n- [ ] The place where a photo was taken is removed\n- [ ] The original can be kept if the person wants it\n- [ ] Drawings, animated pictures and pictures with see-through parts are not harmed\n- [ ] New words are added to all files in `src/client/words`\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Replace a file with a newer version",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "files",
+      "self-hosted"
+    ],
+    "body": "When a price list changes, it is uploaded again and every link to the old file has to be changed. Often one is forgotten.\n\n**Where to look**\n\n- `src/server/files.ts`\n- `src/client/page.tsx`\n- `test/server.test.ts`\n\n**Done when**\n\n- [ ] A file can be replaced from the list of files on a page\n- [ ] All links lead to the new version\n- [ ] Browsers do not show the old one from their memory\n- [ ] Copies of a page made earlier keep their own file\n- [ ] Tests cover the access\n- [ ] New words are added to all files in `src/client/words`\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Translate the last English words in the app",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "bug",
+      "typescript",
+      "i18n",
+      "good first issue"
+    ],
+    "body": "In every language, a copied page is called `Title (copy)`, and **Needs care** lists `a deleted page`. The test for missing words does not notice them, because they are written directly in the code.\n\n**Where to look**\n\n- `src/server/pages.ts`\n- `src/client/page.tsx`\n- `src/client/words`\n\n**Done when**\n\n- [ ] Both texts appear in the language of the person\n- [ ] Copies that exist keep their title\n- [ ] Other texts that are written directly in the code are looked for and listed here\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Show edits on the right day in the year view",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "bug",
+      "typescript",
+      "timezone",
+      "good first issue"
+    ],
+    "body": "The page of a person shows a square for each day with edits. The days are counted in UTC. In India, everything written before 5:30 in the morning appears on the day before, and in California everything after 4 in the afternoon on the next day.\n\n**Where to look**\n\n- `src/server/pages.ts`\n- `src/client/tools.tsx`\n\n**Done when**\n\n- [ ] Edits appear on the day it was for the reader\n- [ ] The change to summer time does not move a day\n- [ ] A test covers a zone ahead of UTC and one behind it\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Keep the order of pages when a space is exported",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "export",
+      "import"
+    ],
+    "body": "The export is a folder of Markdown files. Their order in the wiki is not written down, so after an import the pages are sorted by name. A handbook then starts with `Appendix`.\n\n**Where to look**\n\n- `src/server/files.ts`\n- `test/server.test.ts`\n\n**Done when**\n\n- [ ] The export says in which order pages come, in the header of each file\n- [ ] The import uses it if it is there\n- [ ] Files from other apps are imported as before\n- [ ] A test exports and imports a space whose order is not by name\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Avoid file names that Windows does not allow",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "bug",
+      "typescript",
+      "export",
+      "windows",
+      "good first issue"
+    ],
+    "body": "A page called `Con` or `Aux` is exported as `Con.md`. Windows does not allow these names, so the file is missing or the whole folder cannot be unpacked. The names are `CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9` and `LPT1` to `LPT9`.\n\n**Where to look**\n\n- `src/server/files.ts`\n- `test/server.test.ts`\n\n**Done when**\n\n- [ ] Such pages get a slightly different file name\n- [ ] The title inside the file stays the same\n- [ ] Links between the files still work\n- [ ] A test covers it\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Import a wiki from MediaWiki",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "typescript",
+      "import",
+      "mediawiki"
+    ],
+    "body": "MediaWiki is the software behind Wikipedia, and many companies have an old one. It can save its pages as one XML file, with its own way to write headings, links and tables.\n\n**Where to look**\n\n- `src/server/files.ts`\n- `src/client/convert.ts`\n\n**Done when**\n\n- [ ] Pages from such a file are imported, with headings, lists, links and simple tables\n- [ ] Links between pages work\n- [ ] Parts that cannot be converted stay readable and are listed at the end\n- [ ] A large file does not fill the memory\n- [ ] A test covers a small example\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Describe the API in an OpenAPI file",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "enhancement",
+      "api",
+      "documentation",
+      "typescript"
+    ],
+    "body": "The API is explained in words. With an OpenAPI file, people can try it in their tools and make a client for their language.\n\n**Where to look**\n\n- `docs/api.md`\n- `src/server/app.ts`\n- `test/server.test.ts`\n\n**Done when**\n\n- [ ] The file covers everything that is in `docs/api.md`\n- [ ] It is served by the wiki and can be read without signing in\n- [ ] A test fails if a described address does not exist\n- [ ] The guide links to it\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Show how to check the signature of a webhook",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "documentation",
+      "webhooks",
+      "security",
+      "python",
+      "good first issue"
+    ],
+    "body": "Your own program can receive news from the wiki. Each message is signed, so that nobody else can send a false one. A complete example would keep people from skipping this step.\n\n**Where to look**\n\n- `docs/email-and-chat.md`\n- `src/server/outgoing.ts`\n\n**Done when**\n\n- [ ] There is a short example for Node.js and one for Python\n- [ ] They check the time and the signature, and compare it safely\n- [ ] They work with the raw text of the message, and it is explained why\n- [ ] Both were tried with a real message\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Explain how to connect popular AI apps",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "documentation",
+      "ai",
+      "mcp",
+      "no code",
+      "good first issue"
+    ],
+    "body": "The wiki works with any AI tool that speaks MCP, but the README shows only one command. Every app has its own place for the address and the key.\n\n**Where to look**\n\n- `README.md`\n- `docs/api.md`\n\n**Done when**\n\n- [ ] There are short steps for at least four apps, such as VS Code, Cursor and others\n- [ ] Each one was tried, with the date and version\n- [ ] It says which kind of key to choose, and why **suggest** is a good start\n- [ ] Common mistakes and their messages are listed\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Write a guide for moving from Confluence",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "documentation",
+      "import",
+      "confluence",
+      "no code",
+      "good first issue"
+    ],
+    "body": "The wiki can import from Confluence, but the README has only one sentence about it. People who want to move have questions: where is the export, what is kept, and what is lost?\n\n**Where to look**\n\n- `README.md`\n- `docs/run.md`\n\n**Done when**\n\n- [ ] The guide shows each step, from the export to the first check\n- [ ] A table says what is kept, such as pages, pictures, tables and comments\n- [ ] It was tried with a real export\n- [ ] It has advice for large wikis and for people's accounts\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Check the French translation with a native speaker",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "translation",
+      "good first issue",
+      "no code",
+      "i18n",
+      "french"
+    ],
+    "body": "The translations were made by a machine, and nobody who speaks French has read them all. Some sentences may sound stiff or use a word that people do not use in software.\n\nNo programming is needed. The English sentence is on the left and the translation on the right. A part of the file is welcome too.\n\n**Where to look**\n\n- `src/client/words/fr.json`\n\n**Done when**\n\n- [ ] The sentences were read by someone who speaks French well\n- [ ] The words are understood in France, Belgium, Switzerland and Canada\n- [ ] The same word is used for the same thing everywhere\n- [ ] Gaps such as `{0}` stay in place, and `npm test` passes\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Check the German translation with a native speaker",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "translation",
+      "good first issue",
+      "no code",
+      "i18n",
+      "german"
+    ],
+    "body": "The translations were made by a machine, and nobody who speaks German has read them all. Some sentences may sound stiff or use a word that people do not use in software.\n\nNo programming is needed. The English sentence is on the left and the translation on the right. A part of the file is welcome too.\n\n**Where to look**\n\n- `src/client/words/de.json`\n\n**Done when**\n\n- [ ] The sentences were read by someone who speaks German well\n- [ ] It is decided whether the app says **du** or **Sie**, and it does so everywhere\n- [ ] The same word is used for the same thing everywhere\n- [ ] Gaps such as `{0}` stay in place, and `npm test` passes\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Check the Portuguese translation with a native speaker",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "translation",
+      "good first issue",
+      "no code",
+      "i18n",
+      "portuguese"
+    ],
+    "body": "The translations were made by a machine, and nobody who speaks Portuguese has read them all. Some sentences may sound stiff or use a word that people do not use in software.\n\nNo programming is needed. The English sentence is on the left and the translation on the right. A part of the file is welcome too.\n\n**Where to look**\n\n- `src/client/words/pt.json`\n\n**Done when**\n\n- [ ] The sentences were read by someone who speaks Portuguese well\n- [ ] It is decided whether the text follows Brazil or Portugal, and it does so everywhere\n- [ ] The same word is used for the same thing everywhere\n- [ ] Gaps such as `{0}` stay in place, and `npm test` passes\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Check the Chinese translation with a native speaker",
+    "labels": [
+      "help wanted",
+      "up-for-grabs",
+      "translation",
+      "good first issue",
+      "no code",
+      "i18n",
+      "chinese"
+    ],
+    "body": "The translations were made by a machine, and nobody who speaks Chinese has read them all. Some sentences may sound stiff or use a word that people do not use in software.\n\nNo programming is needed. The English sentence is on the left and the translation on the right. A part of the file is welcome too.\n\n**Where to look**\n\n- `src/client/words/zh.json`\n\n**Done when**\n\n- [ ] The sentences were read by someone who speaks Chinese well\n- [ ] Signs and spaces between Chinese and English words follow one rule\n- [ ] The same word is used for the same thing everywhere\n- [ ] Gaps such as `{0}` stay in place, and `npm test` passes\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  }
+]

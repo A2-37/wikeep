@@ -1,7 +1,7 @@
 import DOMPurify from 'dompurify';
 import { Marked, type Tokens } from 'marked';
-import { blocks, msg, t } from './lib.ts';
-import { headingId } from '../shared/text.ts';
+import { blocks, msg, t, toClipboard } from './lib.ts';
+import { headingId, uniqueHeadingId } from '../shared/text.ts';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -11,7 +11,7 @@ export interface RenderOptions { links?: Record<string, string | null>; filesFro
 
 /** Turns page text into safe HTML. Everything passes through a sanitizer at the end, whatever the page says. */
 export function render(md: string, opts: RenderOptions = {}): string {
-  const used = new Map<string, number>();
+  const used = new Set<string>();
   const marked = new Marked({ gfm: true, breaks: true });
   marked.use({
     extensions: [
@@ -19,7 +19,9 @@ export function render(md: string, opts: RenderOptions = {}): string {
         name: 'wiki', level: 'inline', start: (s) => s.indexOf('[['),
         tokenizer(src) { const m = /^\[\[([^\[\]|\n]{1,200})(?:\|([^\[\]\n]{1,200}))?\]\]/.exec(src); return m ? { type: 'wiki', raw: m[0], to: m[1]!.trim(), label: (m[2] ?? m[1])!.trim() } : undefined; },
         renderer(tok) {
-          const [title, hash] = String(tok.to).split('#') as [string, string?];
+          // A page can have a # in its title. Only when there is no such page, what follows the # is a heading.
+          const to = String(tok.to);
+          const [title, hash] = (opts.links?.[to.toLowerCase()] ? [to] : to.split('#')) as [string, string?];
           const id = opts.links?.[title.trim().toLowerCase()];
           return id ? `<a href="${opts.pageLink?.(id) ?? `/p/${id}`}${hash ? `#${esc(headingId(hash))}` : ''}">${esc(tok.label)}</a>` : `<a class="missing" data-create="${esc(title.trim())}" title="${esc(t('This page does not exist yet.'))}">${esc(tok.label)}</a>`;
         },
@@ -37,10 +39,10 @@ export function render(md: string, opts: RenderOptions = {}): string {
     ],
     renderer: {
       heading({ tokens, depth, text }: Tokens.Heading) {
-        const base = headingId(text) || 'section';
-        const n = used.get(base) ?? 0;
-        used.set(base, n + 1);
-        const id = n ? `${base}-${n}` : base;
+        const id = uniqueHeadingId(text || 'section', used);
+        
+        
+        
         const inner = this.parser.parseInline(tokens);
         return `<h${depth} id="s-${esc(id)}">${inner}<a class="anchor" href="#${esc(id)}" aria-label="${esc(t('Link to this heading'))}">#</a></h${depth}>`;
       },
@@ -86,9 +88,38 @@ export function render(md: string, opts: RenderOptions = {}): string {
   return holder.innerHTML;
 }
 
+/** Sites whose players and boards can be shown inside a page. The server allows the same ones and no others. */
+const PLAYERS: [name: string, address: RegExp, frame: (m: RegExpExecArray) => string][] = [
+  ['YouTube', /^https:\/\/(?:www\.|m\.)?(?:youtube\.com\/(?:watch\?(?:[^#]*&)?v=|shorts\/|live\/)|youtu\.be\/)([\w-]{11})/, (m) => `https://www.youtube-nocookie.com/embed/${m[1]}?autoplay=1`],
+  ['Vimeo', /^https:\/\/(?:www\.)?vimeo\.com\/(\d+)/, (m) => `https://player.vimeo.com/video/${m[1]}?autoplay=1&dnt=1`],
+  ['Loom', /^https:\/\/(?:www\.)?loom\.com\/share\/([0-9a-f]{32})/, (m) => `https://www.loom.com/embed/${m[1]}?autoplay=1`],
+  ['Figma', /^https:\/\/(?:www\.)?figma\.com\/(?:file|design|proto|board)\/[\w-]+/, (m) => `https://www.figma.com/embed?embed_host=wikeep&url=${encodeURIComponent(m.input)}`],
+  ['Google Docs', /^https:\/\/docs\.google\.com\/(document|spreadsheets|presentation)\/d\/([\w-]+)/, (m) => `https://docs.google.com/${m[1]}/d/${m[2]}/preview`],
+  ['Miro', /^https:\/\/miro\.com\/app\/board\/([\w=-]+)/, (m) => `https://miro.com/app/live-embed/${m[1]}/`],
+  ['CodePen', /^https:\/\/codepen\.io\/([\w-]+)\/pen\/(\w+)/, (m) => `https://codepen.io/${m[1]}/embed/${m[2]}?default-tab=result`],
+];
+/** A link alone on its line becomes a frame, but only once the reader asks for it. Until then the other site hears nothing. */
+function frames(el: HTMLElement) {
+  for (const p of el.querySelectorAll<HTMLElement>('p')) {
+    const a = p.childElementCount === 1 && p.firstElementChild instanceof HTMLAnchorElement ? p.firstElementChild : null;
+    if (!a || p.textContent!.trim() !== a.textContent || !/^https?:/.test(a.textContent)) continue;
+    const found = PLAYERS.map(([name, re, frame]) => { const m = re.exec(a.href); return m && { name, src: frame(m) }; }).find((x) => x);
+    if (!found) continue;
+    const box = document.createElement('div');
+    box.className = 'frame';
+    const show = document.createElement('button');
+    show.type = 'button';
+    show.textContent = t('Show from {0}', found.name);
+    show.onclick = () => { const f = document.createElement('iframe'); f.src = found.src; f.title = found.name; f.allow = 'fullscreen; autoplay; clipboard-write; encrypted-media; picture-in-picture'; f.referrerPolicy = 'strict-origin-when-cross-origin'; f.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-popups allow-forms allow-presentation'); show.replaceWith(f); };
+    p.replaceWith(box);
+    box.append(show, a);
+  }
+}
+
 let diagrams = 0;
 /** Colors code and draws math and diagrams, loading each tool only when a page needs it. */
 export async function enhance(el: HTMLElement, dark: boolean) {
+  frames(el);
   for (const c of el.querySelectorAll<HTMLElement>('.code code[data-lang]')) {
     const b = blocks.get(c.dataset.lang!);
     if (!b) continue;
@@ -106,7 +137,9 @@ export async function enhance(el: HTMLElement, dark: boolean) {
     b.className = 'copy';
     b.type = 'button';
     b.textContent = t('Copy');
-    b.onclick = () => navigator.clipboard.writeText(c.textContent ?? '').then(() => { b.textContent = t('Copied'); setTimeout(() => { b.textContent = t('Copy'); }, 1500); }, () => { b.textContent = t('Press Ctrl C'); });
+    b.onclick = async () => {
+      if (await toClipboard(c.textContent ?? '')) { b.textContent = t('Copied'); setTimeout(() => { b.textContent = t('Copy'); }, 1500); } else { getSelection()?.selectAllChildren(c); b.textContent = t('Press Ctrl C'); }
+    };
     box.append(b);
   }
   const jobs: Promise<unknown>[] = [];

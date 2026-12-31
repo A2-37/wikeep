@@ -1,9 +1,10 @@
-import { ArrowUp, FileText, Network, Printer } from 'lucide';
+import { ArrowUp, ChevronLeft, ChevronRight, FileText, Network, Printer } from 'lucide';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { type Page, ApiError, ago, api, count, day, go, language, pagePath, state, t, tx, use, useLoad } from './lib.ts';
+import { MapSize } from './mapsize.tsx';
 import { Prose } from './page.tsx';
 import { link } from './shell.tsx';
-import { Avatar, Check, Dialog, Emoji, Form, Icon, close, px } from './ui.tsx';
+import { Avatar, Check, Dialog, Emoji, Form, Icon, IconButton, close, px } from './ui.tsx';
 
 // ---------- questions answered from the wiki ----------
 interface Turn { q: string; a: string; pages: { n: number; id: string; title: string; icon: string; space: string; due: boolean }[]; error?: string; done?: boolean }
@@ -75,6 +76,7 @@ export function LinkMap({ space }: { space: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const dark = use((x) => x.version['theme']);
   const [lone, setLone] = useState(0);
+  const view = useRef<{ zoom: (by: number) => void; fit: () => void } | null>(null);
   useEffect(() => {
     if (!data || !canvas.current) return;
     const el = canvas.current;
@@ -136,16 +138,58 @@ export function LinkMap({ space }: { space: string }) {
     for (let i = 0; i < 60; i++) step();
     const far = Math.max(...nodes.map((n) => Math.hypot(n.x, n.y)), 100);
     scale = Math.min(1.4, (Math.min(el.clientWidth, el.clientHeight) / 2 - 40) / far);
+    let smallest = Math.min(0.1, scale);
     wake();
-    const at = (e: PointerEvent | WheelEvent) => { const r = el.getBoundingClientRect(); return [(e.clientX - r.left - r.width / 2 - ox) / scale, (e.clientY - r.top - r.height / 2 - oy) / scale] as const; };
+    /** Changes the size, and keeps one point of the screen where it is. The point is counted from the middle of the map. */
+    const zoom = (to: number, x = 0, y = 0) => { const k = Math.min(4, Math.max(smallest, to)); ox = x - ((x - ox) * k) / scale; oy = y - ((y - oy) * k) / scale; scale = k; wake(); };
+    const fit = () => {
+      const ends = (v: 'x' | 'y') => { const all = nodes.map((n) => n[v]); return [all.reduce((a, b) => Math.min(a, b), Infinity), all.reduce((a, b) => Math.max(a, b), -Infinity)] as const; };
+      const [[left, right], [top, bottom]] = [ends('x'), ends('y')];
+      if (left > right) return;
+      // Titles are drawn under their page and stick out at both sides.
+      scale = Math.max(0.01, Math.min(1.4, (el.clientWidth - 160) / Math.max(1, right - left), (el.clientHeight - 90) / Math.max(1, bottom - top)));
+      smallest = Math.min(0.1, scale);
+      ox = (-(left + right) / 2) * scale; oy = (-(top + bottom) / 2) * scale;
+      wake();
+    };
+    view.current = { zoom: (by) => zoom(scale * by), fit };
+    const spot = (e: PointerEvent | WheelEvent) => { const r = el.getBoundingClientRect(); return [e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2] as const; };
+    const at = (e: PointerEvent) => { const [x, y] = spot(e); return [(x - ox) / scale, (y - oy) / scale] as const; };
     const find = (e: PointerEvent) => { const [x, y] = at(e); let best = null; let d = 16 / scale + 6; for (const n of nodes) { const k = Math.hypot(n.x - x, n.y - y); if (k < d) { d = k; best = n; } } return best; };
-    el.onpointerdown = (e) => { held = find(e); moved = 0; el.setPointerCapture(e.pointerId); };
+    const fingers = new Map<number, readonly [number, number]>();
+    /** The middle of the first two fingers, and how far apart they are. */
+    const pinch = () => { const [[ax, ay], [bx, by]] = [...fingers.values()] as [readonly [number, number], readonly [number, number]]; return { x: (ax + bx) / 2, y: (ay + by) / 2, wide: Math.max(1, Math.hypot(ax - bx, ay - by)) }; };
+    el.onpointerdown = (e) => {
+      fingers.set(e.pointerId, spot(e));
+      el.setPointerCapture(e.pointerId);
+      // A second finger means zoom, so nothing is dragged or opened.
+      if (fingers.size > 1) held = null; else { held = find(e); moved = 0; }
+    };
     el.onpointermove = (e) => {
+      if (fingers.size > 1 && fingers.has(e.pointerId)) {
+        const was = pinch();
+        fingers.set(e.pointerId, spot(e));
+        const is = pinch();
+        zoom((scale * is.wide) / was.wide, was.x, was.y);
+        ox += is.x - was.x; oy += is.y - was.y;
+        return;
+      }
+      if (fingers.has(e.pointerId)) fingers.set(e.pointerId, spot(e));
       if (e.buttons) { moved += Math.abs(e.movementX) + Math.abs(e.movementY); if (held) { [held.x, held.y] = at(e); heat = Math.max(heat, 0.25); } else { ox += e.movementX; oy += e.movementY; } } else { const h = find(e); if (h !== hot) { hot = h; el.style.cursor = h ? 'pointer' : 'grab'; } }
       wake();
     };
-    el.onpointerup = () => { if (held && moved < 5) go(pagePath(held)); held = null; };
-    el.onwheel = (e) => { e.preventDefault(); const [x, y] = at(e); const k = Math.min(4, Math.max(0.1, scale * Math.exp(-e.deltaY * 0.0014))); ox -= x * (k - scale); oy -= y * (k - scale); scale = k; wake(); };
+    el.onpointerup = (e) => { fingers.delete(e.pointerId); if (held && moved < 5) go(pagePath(held)); held = null; };
+    el.onpointercancel = (e) => { fingers.delete(e.pointerId); held = null; };
+    el.onwheel = (e) => { e.preventDefault(); zoom(scale * Math.exp(-e.deltaY * 0.0014), ...spot(e)); };
+    el.onkeydown = (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const keys: Record<string, () => void> = {
+        '+': () => zoom(scale * 1.25), '=': () => zoom(scale * 1.25), '-': () => zoom(scale / 1.25), 0: fit,
+        ArrowLeft: () => { ox += 60; }, ArrowRight: () => { ox -= 60; }, ArrowUp: () => { oy += 60; }, ArrowDown: () => { oy -= 60; },
+      };
+      const run = keys[e.key];
+      if (run) { e.preventDefault(); run(); wake(); }
+    };
     const size = new ResizeObserver(wake);
     size.observe(el);
     return () => { cancelAnimationFrame(frame); size.disconnect(); };
@@ -154,7 +198,8 @@ export function LinkMap({ space }: { space: string }) {
     <div class="map">
       <header><h1><Icon i={Network} size={22} /> {s?.name}</h1><p>{data && [count(data.pages.length, '{0} page', '{0} pages'), count(data.links.length, '{0} link', '{0} links'), lone > 0 && count(lone, '{0} page on its own', '{0} pages on their own')].filter(Boolean).join(', ')}. {t('Solid lines are links, dashed lines show which page is inside which.')}</p></header>
       {error && <p class="error">{error.message}</p>}
-      <canvas ref={canvas} role="img" aria-label={t('Map of links between pages')} />
+      <canvas ref={canvas} role="img" aria-label={t('Map of links between pages')} tabIndex={0} aria-keyshortcuts="Plus - 0 ArrowLeft ArrowRight ArrowUp ArrowDown" />
+      <MapSize zoom={(by) => view.current?.zoom(by)} fit={() => view.current?.fit()} />
       {data && <ul class="only-readers">{data.pages.map((p) => <li key={p.id}><a {...link(pagePath(p))}>{p.title}</a></li>)}</ul>}
     </div>
   );
@@ -249,6 +294,7 @@ export function Present({ id }: { id: string }) {
   const leave = () => { if (document.fullscreenElement) void document.exitFullscreen(); go(`/p/${id}`); };
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      if (['Enter', ' '].includes(e.key) && (e.target as HTMLElement).closest('a, button')) return; // it presses that button
       if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter'].includes(e.key)) { e.preventDefault(); step(1); }
       if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'].includes(e.key)) { e.preventDefault(); step(-1); }
       if (e.key === 'Home') setAt(0);
@@ -275,7 +321,12 @@ export function Present({ id }: { id: string }) {
   return (
     <main class={`present ${only ? 'only-title' : ''}`} onClick={(e) => { if (!(e.target as HTMLElement).closest('a, button')) step(1); }}>
       <div class="slide" ref={box} key={at}><Prose body={all[at] ?? ''} links={p.links} /></div>
-      <footer><span>{p.title}</span><span>{at + 1} / {all.length}</span><button type="button" class="plain" onClick={leave}>{t('Close')}</button></footer>
+      <footer><span>{p.title}</span><span aria-live="polite">{at + 1} / {all.length}</span>
+        <div class="controls" onMouseDown={(e) => e.preventDefault() /* keeps Space for the next slide after a click */}>
+          <IconButton i={ChevronLeft} label={t('Previous slide')} disabled={at === 0} onClick={() => step(-1)} />
+          <IconButton i={ChevronRight} label={t('Next slide')} disabled={at >= last.current} onClick={() => step(1)} />
+          <button type="button" class="plain" onClick={leave}>{t('Close')}</button>
+        </div></footer>
     </main>
   );
 }

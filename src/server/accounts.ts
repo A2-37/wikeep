@@ -40,7 +40,7 @@ export function erase(db: Db, them: User, by: User, ip: string) {
   if (!them.disabled) throw new Fail(400, 'Remove this person first.');
   db.tx(() => {
     db.run("UPDATE users SET email = ?, name = ?, password = 'none', color = '#77817e', role = 'guest', lang = '', totp = NULL, outside_id = NULL, outside_name = NULL, erased = 1 WHERE id = ?", `${them.id}@erased.invalid`, GONE, them.id);
-    for (const t of ['sessions', 'tokens', 'identities', 'recovery_codes', 'resets', 'notices', 'visits', 'stars', 'follows', 'reactions', 'space_members', 'group_members', 'page_people']) db.run(`DELETE FROM ${t} WHERE user_id = ?`, them.id);
+    for (const t of ['sessions', 'tokens', 'identities', 'recovery_codes', 'resets', 'notices', 'visits', 'stars', 'follows', 'reactions', 'space_members', 'group_members', 'page_people', 'tasks', 'confirms']) db.run(`DELETE FROM ${t} WHERE user_id = ?`, them.id);
     db.run('UPDATE notices SET actor_id = NULL WHERE actor_id = ?', them.id);
     db.run('UPDATE pages SET owner_id = NULL WHERE owner_id = ?', them.id);
     // The address they have now, and the ones they had before.
@@ -62,7 +62,7 @@ export function dataAbout(db: Db, id: string) {
     made: new Date().toISOString(),
     profile: { name: u.name, email: u.email, role: u.role, color: u.color, language: u.lang, joined: day(u.created_at), twoStep: !!u.totp },
     signedInOn: list('SELECT made_at, seen_at, ip, agent, way FROM sessions WHERE user_id = ?', (r) => ({ since: day(r.made_at), lastSeen: day(r.seen_at), address: r.ip, browser: r.agent, way: r.way })),
-    keys: list('SELECT name, scope, created_at, used_at FROM tokens WHERE user_id = ?', (r) => ({ name: r.name, may: r.scope, made: day(r.created_at), lastUsed: day(r.used_at) })),
+    keys: list('SELECT name, scope, created_at, used_at, expires_at FROM tokens WHERE user_id = ?', (r) => ({ name: r.name, may: r.scope, made: day(r.created_at), lastUsed: day(r.used_at), ends: day(r.expires_at) })),
     groups: list('SELECT g.name FROM group_members m JOIN groups g ON g.id = m.group_id WHERE m.user_id = ?', (r) => r.name),
     spaces: list('SELECT s.name, m.role FROM space_members m JOIN spaces s ON s.id = m.space_id WHERE m.user_id = ?', (r) => ({ name: r.name, may: r.role })),
     pagesCreated: list('SELECT DISTINCT p.id, p.title, p.created_at at FROM revisions r CROSS JOIN pages p ON p.id = r.page_id WHERE r.user_id = ? AND p.created_by = r.user_id', (r) => ({ id: r.id, title: r.title, at: day(r.at) })),

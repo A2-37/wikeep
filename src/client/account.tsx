@@ -40,7 +40,7 @@ export function RulesSettings({ me }: { me: Me }) {
   const without = people?.filter((p) => !p.disabled && p.passwordOnly).length ?? 0;
   return (
     <section><h2>{t('Rules for everyone')}</h2>
-      <Form key={JSON.stringify(a.rules)} action={t('Save')} run={async (d) => { await put('rules', { twoStep: !!d.twoStep, signOutDays: Number(d.days), publicLinks: !!d.publicLinks, spaces: d.spaces, exports: d.exports }); await loadMe(); toast(t('Saved')); reload(); }}>
+      <Form key={JSON.stringify(a.rules)} action={t('Save')} run={async (d) => { await put('rules', { twoStep: !!d.twoStep, signOutDays: Number(d.days), publicLinks: !!d.publicLinks, spaces: d.spaces, exports: d.exports, trashDays: Number(d.trashDays) }); await loadMe(); toast(t('Saved')); reload(); }}>
         <Check label={t('Everyone needs two-step sign-in')} name="twoStep" checked={a.rules.twoStep} hint={a.rules.twoStep || !without ? t('People who use single sign-on are not asked, because their provider checks them already.') : count(without, '{0} person does not have it yet. They set it up the next time they open the wiki.', '{0} people do not have it yet. They set it up the next time they open the wiki.')} />
         <Check label={t('Pages can be shared with a public link')} name="publicLinks" checked={a.rules.publicLinks} hint={t('If off, links that were made earlier stop working too.')} />
         <div class="pair">
@@ -48,6 +48,7 @@ export function RulesSettings({ me }: { me: Me }) {
           <Choice label={t('Who can create spaces')} name="spaces" value={a.rules.spaces} options={[['everyone', t('Everyone except guests')], ['admins', t('Admins only')]]} />
           <Choice label={t('Who can export a space')} name="exports" value={a.rules.exports} options={[['readers', t('Everyone who can read it')], ['managers', t('Only people who manage it')]]} />
         </div>
+        <Choice label={t('Delete pages in the trash for good')} name="trashDays" value={String(a.rules.trashDays)} options={[['0', t('Never')], ['30', t('After 30 days')], ['90', t('After 90 days')], ['365', t('After a year')]]} />
       </Form>
       {!me.user.twoStep && me.user.hasPassword && <p class="quiet">{t('Turn on two-step sign-in for yourself first.')}</p>}
     </section>
@@ -79,6 +80,31 @@ export function LeftSpaces() {
   return (
     <section><h2>{t('Private spaces nobody manages')}</h2><p>{t('Everyone who managed these has left. Taking one over lets you open it, and is written down in the activity list.')}</p>
       <div class="rows">{data.map((s) => <div class="row" key={s.id}><Icon i={Lock} /><span class="grow"><strong>{s.name}</strong><small>{count(s.pages, '{0} page', '{0} pages')}</small></span><button type="button" onClick={async () => { await attempt(() => api(`/spaces/${s.id}/adopt`, { method: 'POST' }), t('You manage it now')); reload(); void loadMe(); }}>{t('Take over')}</button></div>)}</div>
+    </section>
+  );
+}
+
+/** Copies in storage that speaks S3. Only for the owner, because the copies hold everything. */
+export function AwaySettings() {
+  const { data: a, reload } = useLoad(() => api<any>('/admin'), []);
+  const [on, setOn] = useState<boolean | null>(null);
+  if (!a?.away) return null;
+  const s = a.away;
+  const now = a.copies.away;
+  return (
+    <section><h2>{t('Copies in cloud storage')}</h2><p>{t('Sends the daily copy to storage outside this computer. Works with Amazon S3, Cloudflare R2, Backblaze B2, MinIO and others that speak S3.')}</p>
+      {s.fixed ? <p class="quiet">{t('This is set where the wiki is started, so it can only be changed there.')}</p> : <Form key={String(s.on)} action={t('Save')} run={async (d) => { await put('away', { on: !!d.on, endpoint: d.endpoint ?? s.endpoint, region: d.region ?? s.region, bucket: d.bucket ?? s.bucket, folder: d.folder ?? s.folder, keyId: d.keyId ?? s.keyId, secret: d.secret ?? '', phrase: d.phrase ?? '', unlock: !!d.unlock, keep: Number(d.keep ?? s.keep) }); toast(t('Saved')); setOn(null); reload(); }}>
+        <label class="check"><input type="checkbox" name="on" value="1" checked={on ?? s.on} onChange={(e) => setOn(e.currentTarget.checked)} /><span>{t('Send the copy every day')}</span></label>
+        {(on ?? s.on) && <>
+          <div class="pair"><Field label={t('Storage address')} name="endpoint" type="url" required defaultValue={s.endpoint} placeholder="https://s3.eu-central-1.amazonaws.com" /><Field label={t('Region')} name="region" defaultValue={s.region} placeholder="eu-central-1" class="short" /></div>
+          <div class="pair"><Field label={t('Bucket')} name="bucket" required defaultValue={s.bucket} autocomplete="off" /><Field label={t('Folder in it')} name="folder" defaultValue={s.folder} autocomplete="off" /></div>
+          <div class="pair"><Field label={t('Access key ID')} name="keyId" required defaultValue={s.keyId} autocomplete="off" /><Field label={t('Secret access key')} name="secret" type="password" required={!s.secretSet} placeholder={s.secretSet ? '••••••••' : ''} autocomplete="new-password" /></div>
+          <Field label={t('Passphrase, if you want one')} name="phrase" type="password" minLength={10} placeholder={s.phraseSet ? '••••••••' : ''} autocomplete="new-password" hint={t('Locks everything before it leaves this computer. Nobody can open the copies without it, not even you, so write it down somewhere safe.')} />
+          {s.phraseSet && <Check label={t('Stop locking new copies')} name="unlock" />}
+          <Field label={t('Copies to keep')} name="keep" type="number" min={1} max={3650} defaultValue={String(s.keep)} class="tiny" />
+        </>}
+      </Form>}
+      {now && <p class={now.trouble ? 'error' : 'quiet'}>{now.sending ? t('Sending a copy now…') : now.trouble ? t('The last copy was not sent: {0}', now.trouble) : now.at ? t('Last sent {0}.', ago(now.at)) : t('Nothing sent yet.')}</p>}
     </section>
   );
 }

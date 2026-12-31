@@ -39,17 +39,30 @@ export function ChatSettings({ me }: { me: Me }) {
   const owner = me.user.role === 'owner';
   const { data: a, reload: again } = useLoad(() => api<any>('/admin'), []);
   const [key, setKey] = useState('');
+  const mine = me.spaces.filter((s) => s.level === 3);
+  const about = (space?: string) => <Choice label={t('About')} name="space" value={space} options={[['', t('Every space that is open to the team')], ...mine.map((s) => [s.id, s.name] as [string, string])]} hint={t('Private spaces are never included unless you choose one here.')} />;
+  const news = (on: (event: string) => boolean) => <fieldset><legend>{t('Send a message for')}</legend>{EVENTS().map(([e, label]) => <Check key={e} name={e} label={label} checked={on(e)} />)}</fieldset>;
+  const chosen = (d: Record<string, string>) => ({ name: d.name, space: d.space || null, events: EVENTS().map(([e]) => e).filter((e) => d[e]) });
+  const edit = (h: any) => open(
+    <Dialog title={t('Edit {0}', h.name)}>
+      <Form action={t('Save')} cancel run={async (d) => { await api(`/hooks/${h.id}`, { method: 'PATCH', body: { ...chosen(d), url: d.url } }); close(); toast(t('Saved')); reload(); }}>
+        <Field label={t('Name')} name="name" required maxLength={60} defaultValue={h.name} />
+        <Field label={t('New webhook address')} name="url" type="url" autocomplete="off" hint={t('Leave empty to keep the address it has. It is not shown, because anyone who knows it can post there.')} />
+        {about(h.space ?? '')}
+        {news((e) => h.events.includes(e))}
+      </Form>
+    </Dialog>);
   return (
     <>
       <section><h2>{t('Send news to chat')}</h2><p>{t('Make an “incoming webhook” in your chat app, then paste its address here.')}</p>
         {key ? <><p><strong>{t('Copy this secret now.')}</strong>{' '}{t('Your program uses it to check that messages really come from this wiki.')}</p><Copy text={key} label={t('Copy secret')} /><button type="button" onClick={() => setKey('')}>{t('Done')}</button></> :
-          <Form action={t('Add')} run={async (d) => { const r = await api<{ secret: string }>('/hooks', { body: { kind: d.kind, name: d.name, url: d.url, space: d.space || null, events: EVENTS().map(([e]) => e).filter((e) => d[e]) } }); if (r.secret) setKey(r.secret); toast(t('Added')); reload(); }}>
+          <Form action={t('Add')} run={async (d) => { const r = await api<{ secret: string }>('/hooks', { body: { kind: d.kind, url: d.url, ...chosen(d) } }); if (r.secret) setKey(r.secret); toast(t('Added')); reload(); }}>
             <div class="pair"><Choice label={t('Where')} name="kind" options={KINDS()} /><Field label={t('Name')} name="name" required maxLength={60} placeholder="#docs" /></div>
             <Field label={t('Webhook address')} name="url" type="url" required placeholder="https://hooks.slack.com/services/…" autocomplete="off" />
-            <Choice label={t('About')} name="space" options={[['', t('Every space that is open to the team')], ...me.spaces.filter((s) => s.level === 3).map((s) => [s.id, s.name] as [string, string])]} hint={t('Private spaces are never included unless you choose one here.')} />
-            <fieldset><legend>{t('Send a message for')}</legend>{EVENTS().map(([e, label]) => <Check key={e} name={e} label={label} checked={e !== 'changed'} />)}</fieldset>
+            {about()}
+            {news((e) => e !== 'changed')}
           </Form>}
-        <div class="rows">{data?.map((h) => <div class="row" key={h.id}><Icon i={Globe} /><span class="grow"><strong>{h.name}</strong><small>{KINDS().find(([k]) => k === h.kind)?.[1]}{h.space_name ? `, ${h.space_name}` : ''}. {h.at ? (h.result === 'ok' ? t('Last message {0}.', ago(h.at)) : <span class="error">{h.result}.</span>) : t('Nothing sent yet.')}</small></span><button type="button" onClick={async () => { await attempt(() => api(`/hooks/${h.id}/test`, { method: 'POST' }), t('Sent')); reload(); }}>{t('Test')}</button><button type="button" class="plain bad" onClick={async () => { await attempt(() => api(`/hooks/${h.id}`, { method: 'DELETE' })); reload(); }}>{t('Remove')}</button></div>)}</div>
+        <div class="rows">{data?.map((h) => <div class="row" key={h.id}><Icon i={Globe} /><span class="grow"><strong>{h.name}</strong><small>{KINDS().find(([k]) => k === h.kind)?.[1]}{h.space_name ? `, ${h.space_name}` : ''}. {h.at ? (h.result === 'ok' ? t('Last message {0}.', ago(h.at)) : <span class="error">{h.result}.</span>) : t('Nothing sent yet.')}</small></span><button type="button" onClick={async () => { await attempt(() => api(`/hooks/${h.id}/test`, { method: 'POST' }), t('Sent')); reload(); }}>{t('Test')}</button>{(!h.space || mine.some((s) => s.id === h.space)) && <button type="button" onClick={() => edit(h)}>{t('Edit')}</button>}<button type="button" class="plain bad" onClick={async () => { await attempt(() => api(`/hooks/${h.id}`, { method: 'DELETE' })); reload(); }}>{t('Remove')}</button></div>)}</div>
       </section>
       {owner && a && <section><h2>{t('Search from Slack')}</h2><p>{tx('Make a Slack app with a “slash command” called {0} that points to the address below, then paste the app’s signing secret. It finds pages in spaces that are open to the team.', <code>/wiki</code>)}</p>
         <Copy text={`${me.base}/api/slack/command`} label={t('Copy address')} />

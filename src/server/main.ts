@@ -12,6 +12,8 @@ const HELP = `Wikeep ${VERSION}, a team wiki that runs as one small program.
   wikeep                      Start the wiki
   wikeep backup <folder>      Save a full copy. Safe while the wiki is running.
   wikeep restore <folder>     Go back to a copy. What is there now is kept aside.
+  wikeep upload               Send the newest copy to your cloud storage
+  wikeep download <folder>    Fetch the newest copy from your cloud storage. Add a day, like 2027-01-31, for an older one.
   wikeep check                Look for damage and missing files. Add --repair to mend what can be mended.
   wikeep export <folder>      Write every page as Markdown files
   wikeep password <email>     Set a new password for someone, and turn off their two-step sign-in
@@ -23,9 +25,13 @@ Options
   --data <folder>    Where to keep everything (default ~/.wikeep)
   --url <address>    The address people use, such as https://wiki.example.com
   --behind-proxy     Trust the visitor address that your proxy passes on
+  --wifi             Private: let people in the same Wi-Fi or office network in
+  --share            Public: get a link that works from anywhere on the internet. Needs cloudflared, a free program from Cloudflare.
 
 Each option can also be set in the environment: WIKEEP_PORT, WIKEEP_HOST,
-WIKEEP_DATA, WIKEEP_URL, WIKEEP_BEHIND_PROXY, WIKEEP_MAX_UPLOAD_MB.`;
+WIKEEP_DATA, WIKEEP_URL, WIKEEP_BEHIND_PROXY, WIKEEP_MAX_UPLOAD_MB.
+There are more for running it on a server, such as WIKEEP_LOG, WIKEEP_METRICS_KEY
+and WIKEEP_S3_BUCKET. See https://github.com/uniqueopensource/wikeep/blob/main/docs/run.md`;
 
 function args(argv: string[]) {
   const words: string[] = [];
@@ -36,7 +42,7 @@ function args(argv: string[]) {
     if (!a.startsWith('-')) { words.push(a); continue; }
     const [k, v] = a.replace(/^--?/, '').split(/=(.*)/s) as [string, string?];
     if (take.includes(k)) { const value = v ?? argv[++i]; if (!value) stop(`--${k} needs a value.`); o[k] = value!; }
-    else if (['behind-proxy', 'repair', 'help', 'h', 'version', 'v'].includes(k)) o[k] = '1';
+    else if (['behind-proxy', 'share', 'wifi', 'repair', 'help', 'h', 'version', 'v'].includes(k)) o[k] = '1';
     else stop(`There is no option called ${a}. Run "wikeep --help" to see them all.`);
   }
   return { words, o };
@@ -59,11 +65,15 @@ const { createApp } = await import('./app.ts');
 const { Access, goodPassword, hashPassword, log } = await import('./core.ts');
 const { Files, backup, checkCopy, writeTree } = await import('./files.ts');
 const { claim } = await import('./lock.ts');
+const { Versions } = await import('./versions.ts');
+const report = await import('./report.ts');
 
 const env = process.env;
 const data = resolve(o.data ?? env.WIKEEP_DATA ?? join(homedir(), '.wikeep'));
 const command = words[0] ?? 'start';
-if (command !== 'start' && command !== 'restore' && !existsSync(join(data, 'wiki.db'))) stop(`There is no wiki in ${data}. Use --data to point at the right folder.`);
+if (command === 'start' && env.WIKEEP_LOG && !['json', 'text'].includes(env.WIKEEP_LOG)) stop('WIKEEP_LOG must be json or text.');
+report.speakJson(command === 'start' && env.WIKEEP_LOG === 'json');
+if (!['start', 'restore', 'download'].includes(command) && !existsSync(join(data, 'wiki.db'))) stop(`There is no wiki in ${data}. Use --data to point at the right folder.`);
 
 if (command === 'start') {
   const port = Number(o.port ?? env.WIKEEP_PORT ?? env.PORT ?? 4600);
@@ -73,19 +83,25 @@ if (command === 'start') {
   if (publicUrl && !/^https?:\/\/[^/]+\/?$/.test(publicUrl)) stop('--url must look like https://wiki.example.com, with nothing after the name.');
   const upload = Number(env.WIKEEP_MAX_UPLOAD_MB ?? 50);
   if (!(upload > 0)) stop('WIKEEP_MAX_UPLOAD_MB must be a number above 0.');
+  if ((o.share || o.wifi) && publicUrl) stop('Use --url without --wifi and --share. A wiki with its own address does not need them.');
+  if (o.share && o.wifi) stop('Choose --wifi for your own network, or --share for the internet.');
   const letGo = await claim(data);
   if (!letGo) stop(`Another Wikeep is already using ${data}. Stop that one first, or use --data to keep a second wiki in its own folder.`);
   let db: InstanceType<typeof Db>;
-  try { db = new Db(data, { say: console.log }); } catch (e) { stop((e as Error).message); }
-  const app = createApp(db, { publicDir: join(dirname(fileURLToPath(import.meta.url)), 'public'), version: VERSION, publicUrl, trustProxy: !!(o['behind-proxy'] ?? env.WIKEEP_BEHIND_PROXY), maxUploadMb: upload, program: process.argv[1], reader: new URL('./reader.js', import.meta.url) });
+  try { db = new Db(data, { say: report.info }); } catch (e) { stop((e as Error).message); }
+  const app = createApp(db, { publicDir: join(dirname(fileURLToPath(import.meta.url)), 'public'), version: VERSION, publicUrl, trustProxy: !!(o['behind-proxy'] ?? env.WIKEEP_BEHIND_PROXY), maxUploadMb: upload, program: process.argv[1], reader: new URL('./reader.js', import.meta.url), metricsKey: env.WIKEEP_METRICS_KEY, logRequests: !!env.WIKEEP_LOG_REQUESTS });
   app.server.on('error', (e: NodeJS.ErrnoException) => stop(e.code === 'EADDRINUSE' ? `Port ${port} is already in use. Try: wikeep --port ${port + 1}` : e.message));
   app.server.listen(port, host, () => {
     const at = app.server.address() as { port: number };
     const base = publicUrl?.replace(/\/+$/, '') ?? `http://${host === '0.0.0.0' || host === '::' || host === '127.0.0.1' ? 'localhost' : host}:${at.port}`;
-    console.log(`\n  Wikeep ${VERSION} is running.\n`);
-    if (app.needsSetup()) console.log(`  Open this link to set it up:\n  ${base}/setup?code=${app.setupCode}\n`);
-    else console.log(`  Open ${base}\n`);
-    console.log(`  Everything is kept in ${data}\n  Press Ctrl+C to stop.\n`);
+    report.greet(`\n  Wikeep ${VERSION} is running.\n`, { version: VERSION, node: process.versions.node, address: base });
+    if (app.needsSetup()) report.greet(`  Open this link to set it up:\n  ${base}/setup?code=${app.setupCode}\n`);
+    else report.greet(`  Open ${base}\n`);
+    report.greet(`  Everything is kept in ${data}\n  Press Ctrl+C to stop.\n`);
+    const to = o.share ? 'internet' : o.wifi || (!publicUrl && db.setting('reach') === 'wifi') ? 'wifi' : '';
+    if (to) app.setReach(to).then(
+      ({ address }) => { if (address) report.greet(to === 'wifi' ? `  Others in your network can open\n  ${address}\n` : `  Public, on any network:\n  ${address}\n  Invite people in Settings, under People. The link works until you stop Wikeep.\n`, { address }); },
+      (e) => report.problem(`${(e as Error).message}${to === 'internet' && !app.tunnel.found() ? ' Get it with "winget install Cloudflare.cloudflared" on Windows or "brew install cloudflared" on a Mac, open a new window, and start Wikeep again.' : ''}`));
   });
 
   let closing = false;
@@ -95,16 +111,16 @@ if (command === 'start') {
     // Saving comes first. If the rest takes too long, go anyway.
     const late = setTimeout(() => process.exit(code), 10_000);
     late.unref();
-    void app.close().then(() => letGo(), (e) => console.error(e)).finally(() => process.exit(code));
+    void app.close().then(() => letGo(), (e) => report.problem('Stopping did not go as it should.', e)).finally(() => process.exit(code));
   };
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, () => close(0));
   // After an error nobody expected, the safest thing is to store what people typed and start fresh. Docker and systemd start it again by themselves.
   process.on('uncaughtException', (e) => {
-    console.error('Wikeep ran into a problem and has to stop. Everything typed so far is being stored.', e);
+    report.problem('Wikeep ran into a problem and has to stop. Everything typed so far is being stored.', e);
     try { app.live.saveNow(); } catch { /* close() says so */ }
     close(1);
   });
-  process.on('unhandledRejection', (e) => console.error('Something did not work, and the wiki carries on.', e));
+  process.on('unhandledRejection', (e) => report.problem('Something did not work, and the wiki carries on.', e));
 } else if (command === 'restore') {
   const from = resolve(words[1] ?? stop('Say which copy to go back to: wikeep restore <folder>'));
   if (!existsSync(join(from, 'wiki.db'))) stop(`There is no copy in ${from}. A copy is a folder with a wiki.db file in it.`);
@@ -127,13 +143,32 @@ if (command === 'start') {
   letGo();
   const about = (() => { try { return ` from ${new Date(JSON.parse(readFileSync(join(from, 'about.json'), 'utf8')).made).toLocaleString()}`; } catch { return ''; } })();
   console.log(`Done. The wiki is back to the copy${about}, with ${made.pages} pages and ${made.files.length} files.${existsSync(aside) ? `\nWhat was there before is in ${aside}` : ''}\nStart Wikeep as usual.`);
+} else if (command === 'download') {
+  if (!words[1]) stop('Say where to put the copy: wikeep download <folder>');
+  const dir = resolve(words[1]!);
+  if (existsSync(join(dir, 'wiki.db'))) stop(`${dir} already holds a wiki or a copy. Choose a new folder.`);
+  const { Faraway, awayFromEnv } = await import('./away.ts');
+  let from = awayFromEnv(env);
+  if (!from && existsSync(join(data, 'wiki.db'))) { const db = new Db(data, { readOnly: true }); from = db.json('away', null); db.close(); }
+  if (!from?.bucket) stop('Say where your copies are: set WIKEEP_S3_BUCKET, WIKEEP_S3_KEY and WIKEEP_S3_SECRET, and WIKEEP_S3_ENDPOINT if it is not at Amazon.');
+  try {
+    const c = await new Faraway(from!).fetch(dir, words[2], console.log);
+    const made = checkCopy(dir);
+    console.log(`Fetched the copy from ${new Date(c.made).toLocaleString()}, with ${made.pages} pages and ${made.files.length} files, and checked that it can be read.\nTo go back to it: wikeep restore ${dir}`);
+  } catch (e) { stop((e as Error).message); }
 } else {
-  const db = (() => { try { return new Db(data, { update: command === 'backup' ? 'leave' : 'refuse' }); } catch (e) { return stop((e as Error).message); } })();
+  const db = (() => { try { return new Db(data, { update: command === 'backup' || command === 'upload' ? 'leave' : 'refuse' }); } catch (e) { return stop((e as Error).message); } })();
   try {
     if (command === 'backup') {
       if (!words[1]) stop('Say where to put the copy: wikeep backup <folder>');
       const r = backup(db, resolve(words[1]!));
       console.log(`Saved a copy of ${r.pages} pages and ${r.files} files to ${resolve(words[1]!)}, and checked that it can be read.\nTo go back to it: wikeep restore ${resolve(words[1]!)}`);
+    } else if (command === 'upload') {
+      const { Copies } = await import('./copies.ts');
+      const copies = new Copies(db);
+      if (!copies.away.on) stop('No cloud storage is set up. Do that in Settings, under Wiki.');
+      const r = await copies.sendNewest(console.log);
+      console.log(`Sent the copy from ${r.name}, with ${r.files} new files.`);
     } else if (command === 'export') {
       if (!words[1]) stop('Say where to put the files: wikeep export <folder>');
       const dir = resolve(words[1]!);
@@ -161,6 +196,8 @@ if (command === 'start') {
       say(!missing.length, 'Every file on every page is there', `${missing.length} files are missing from the disk: ${missing.slice(0, 10).map((f) => `${f.name} on “${f.page}”`).join(', ')}${missing.length > 10 ? ' and more' : ''}. Copy them from the files folder of a backup.`);
       say(!spare.length, 'No files are left over', `${spare.length} files belong to no page${o.repair ? ' and are now removed' : '. They only take up room.'}`);
       if (o.repair && spare.length) { files.remove(spare); problems.pop(); }
+      const broken = db.get<any>("SELECT 1 FROM sqlite_master WHERE name = 'packs'") ? new Versions(db).broken() : 0;
+      say(!broken, 'Every old version can be read', `${broken} packs of old versions are damaged. Go back to a copy with "wikeep restore".`);
       let index = true;
       try { db.raw.exec("INSERT INTO pages_fts (pages_fts) VALUES ('integrity-check')"); } catch { index = false; }
       const [pages, found] = [db.get<any>('SELECT count(*) c FROM pages').c, db.get<any>('SELECT count(*) c FROM pages_fts_docsize').c];

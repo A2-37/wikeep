@@ -8,7 +8,7 @@ export interface Me {
   team: string; setup?: boolean; signedOut?: boolean; version: string; base: string; maxUpload: number;
   ways?: { id: string; name: string }[]; passwords?: boolean; directory?: boolean; canReset?: boolean; plugins: { id: string; hash: string; css: boolean }[]; css: string; canAsk: boolean; canMail: boolean;
   user: { id: string; name: string; email: string; role: 'owner' | 'admin' | 'member' | 'guest'; color: string; lang: string; emailNotices: boolean; twoStep: boolean; hasPassword: boolean; byPassword: boolean }; spaces: Space[]; unread: number;
-  mustTwoStep?: boolean; rules: { publicLinks: boolean; canMakeSpaces: boolean; exports: 'readers' | 'managers' };
+  tasksDue: number; mustTwoStep?: boolean; rules: { publicLinks: boolean; canMakeSpaces: boolean; exports: 'readers' | 'managers'; trashDays: number };
 }
 export interface Page {
   id: string; title: string; icon: string; body: string; space: { id: string; name: string; icon: string }; parent: string | null;
@@ -16,7 +16,7 @@ export interface Page {
   createdAt: number; createdBy: Person | null; updatedAt: number; updatedBy: Person | null; updatedVia: string;
   owner: Person | null; reviewDays: number | null; checkedAt: number | null; fresh: { state: Node['fresh']; dueAt: number | null };
   stamps: { at: number; who: Person | null }[]; tags: string[]; starred: boolean; linkedFrom: { id: string; title: string; icon: string }[];
-  links: Record<string, string | null>; editing: Person[]; following: boolean; seenBy: number; files: { id: string; name: string; size: number; at: number }[]; openComments: number; openSuggestions: number;
+  links: Record<string, string | null>; editing: Person[]; following: boolean; seenBy: number; files: { id: string; name: string; size: number; at: number }[]; openComments: number; openSuggestions: number; ask: { at: number; note: string; by: Person | null; mine: boolean; done: number | null } | null;
 }
 
 export class ApiError extends Error { constructor(readonly status: number, message: string) { super(message); } }
@@ -33,7 +33,7 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     if (res.status === 401 && state.me && !state.me.signedOut && !path.startsWith('/shared')) void loadMe();
-    throw new ApiError(res.status, data.error ? t(data.error) : t('Something went wrong. Try again.'));
+    throw new ApiError(res.status, `${data.error ? t(data.error) : t('Something went wrong. Try again.')}${data.ref ? ` (${data.ref})` : ''}`);
   }
   return data as T;
 }
@@ -139,6 +139,22 @@ export function toast(text: string, opts: { bad?: boolean; undo?: () => void } =
   set({ toast: { id, text, ...opts } });
   setTimeout(() => { if (state.toast?.id === id) set({ toast: null }); }, opts.undo ? 8000 : opts.bad ? 6000 : 3000);
 }
+/** Copies text and says whether it worked. Browsers only offer the clipboard on https and localhost, so on a plain http address this selects the text in a hidden field and copies that. */
+export async function toClipboard(text: string): Promise<boolean> {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* the other way */ }
+  const before = document.activeElement as HTMLElement | null;
+  const field = document.createElement('textarea');
+  field.value = text;
+  field.readOnly = true; // no keyboard on a phone
+  field.style.cssText = 'position:fixed;top:0;opacity:0;font-size:16px';
+  document.body.append(field);
+  field.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch { /* not allowed */ }
+  field.remove();
+  before?.focus?.({ preventScroll: true });
+  return ok;
+}
 /** Runs something that may fail and says so in plain words. */
 export async function attempt<T>(run: () => Promise<T>, done?: string): Promise<T | undefined> {
   try { const r = await run(); if (done) toast(done); return r; } catch (e) { toast((e as Error).message, { bad: true }); return undefined; }
@@ -157,11 +173,38 @@ function follow(key: string) {
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) for (const [key, timer] of [...late]) if (!timer) { late.delete(key); follow(key); } });
 
-let stream: EventSource | null = null;
+/** News over a socket, for connections that hold back an answer that never ends. It looks like an EventSource from the outside. */
+class SocketNews {
+  readyState = 0;
+  onopen: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  onmessage: ((m: { data: string }) => void) | null = null;
+  private ws!: WebSocket;
+  private opened = false;
+  private wait = 1000;
+  constructor() { this.connect(); }
+  private connect() {
+    this.ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/stream`);
+    this.ws.onopen = () => { this.readyState = 1; this.opened = true; this.wait = 1000; this.onopen?.(); };
+    this.ws.onmessage = (m) => { for (const line of String(m.data).split('\n')) if (line.startsWith('data: ')) this.onmessage?.({ data: line.slice(6) }); };
+    this.ws.onclose = () => {
+      if (this.readyState === 2) return;
+      // Never let in means signed out. Cut off means trying again.
+      const refused = !this.opened;
+      this.opened = false;
+      this.readyState = refused ? 2 : 0;
+      this.onerror?.();
+      if (!refused) { setTimeout(() => { if (this.readyState !== 2) this.connect(); }, this.wait); this.wait = Math.min(this.wait * 2, 20_000); }
+    };
+  }
+  close() { this.readyState = 2; this.ws.close(); }
+}
+let stream: EventSource | SocketNews | null = null;
 export function stopListening() { stream?.close(); stream = null; }
 export function listen() {
   stream?.close();
-  stream = new EventSource('/api/stream');
+  // The free links from Cloudflare do not pass on what EventSource needs.
+  stream = location.hostname.endsWith('.trycloudflare.com') || keep.get<string>('news', '') === 'socket' ? new SocketNews() : new EventSource('/api/stream');
   let opened = false;
   stream.onopen = () => {
     set({ online: true });
@@ -176,7 +219,7 @@ export function listen() {
     loadMe().then((me) => { if (me.user && !me.mustTwoStep) again(); else set({ online: true, dialog: null }); }, again);
   };
   const trees = new Map<string, ReturnType<typeof setTimeout>>();
-  stream.onmessage = (m) => {
+  stream.onmessage = (m: { data: string }) => {
     const e = JSON.parse(m.data);
     if (e.type === 'tree') {
       const have = state.trees[e.space];
