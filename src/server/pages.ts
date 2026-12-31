@@ -61,7 +61,7 @@ export class Pages {
     live.onSaved = (id, body, by, opts) => this.saved(id, body, by, opts);
     live.onClosed = (id) => this.finder.settled(id);
     live.onPresence = (id) => this.emit({ type: 'presence', page: id });
-    this.finder.soon();
+    this.finder.start();
   }
   stop() { this.versions.stop(); this.finder.stop(); this.storeVisits(); }
 

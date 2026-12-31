@@ -220,6 +220,32 @@ describe('pages', () => {
     await w.owner.patch(`/pages/${p}`, { tags: ['#Weekly', 'weekly', 'notes'] });
     assert.deepEqual((await w.owner.get('/search?tag=weekly')).data.map((r: any) => r.title), ['会議の議事録']);
   });
+  it('finds composed and decomposed accents without rewriting the page', async () => {
+    const find = async (q: string) => (await w.owner.get(`/search?q=${encodeURIComponent(q)}`)).data;
+    for (const [stored, query] of [['é', 'e\u0301'], ['e\u0301', 'é']] as const) {
+      const title = `📌 Caf${stored}`;
+      const body = `Th${stored} and canap${stored}`;
+      const p = await w.page(w.owner, { title, body });
+      const name = `menu-sal${stored}`;
+      const upload = await w.owner.raw(`/api/pages/${p}/files?name=${encodeURIComponent(name)}`, { method: 'POST', body: 'menu' });
+      assert.equal(upload.status, 200);
+      const [byTitle] = await find(`Caf${query}`);
+      assert.equal(byTitle.id, p);
+      assert.equal(byTitle.title, '📌 Café');
+      assert.deepEqual(byTitle.titleMarks, [[3, 7]]);
+      const [byText] = await find(`canap${query}`);
+      assert.equal(byText.id, p);
+      assert.equal(byText.hit.text, 'Thé and canapé');
+      assert.deepEqual(byText.hit.marks, [[8, 14]]);
+      const [byFile] = await find(`l${query}`);
+      assert.equal(byFile.id, p);
+      assert.equal(byFile.file, 'menu-salé');
+      const saved = (await w.owner.get(`/pages/${p}`)).data;
+      assert.equal(saved.title, title);
+      assert.equal(saved.body, body);
+      assert.equal((await w.owner.del(`/pages/${p}`)).status, 200);
+    }
+  });
   it('finds pages for questions in scripts that write vowels as marks', async () => {
     await w.page(w.owner, { title: 'छुट्टी नीति', body: 'हर साल बीस दिन।' });
     await w.page(w.owner, { title: 'ছুটির নিয়ম', body: 'বছরে কুড়ি দিন।' });
