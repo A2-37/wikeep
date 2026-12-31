@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { extname, join, normalize, sep } from 'node:path';
+import { pipeline } from 'node:stream';
 import { promisify } from 'node:util';
 import { brotliCompressSync, constants, gzip, gzipSync } from 'node:zlib';
 import { WebSocketServer } from 'ws';
@@ -1006,7 +1007,7 @@ export function createApp(db: Db, opts: Options) {
     if (part) c.res.writeHead(206, { ...headers, 'content-length': part.end - part.start + 1, 'content-range': `bytes ${part.start}-${part.end}/${f.size}` });
     else c.res.writeHead(200, { ...headers, 'content-length': f.size });
     if (c.req.method === 'HEAD') { c.res.end(); return; }
-    files.open(id, part ?? undefined).on('error', () => c.res.destroy()).pipe(c.res);
+    pipeline(files.open(id, part ?? undefined), c.res, () => {}); // closes the file too when the browser stops early
   };
   on('GET', '/files/:id/.*', (c) => { const f = files.info(c.p[0]!); if (!f) throw notFound('That file'); access.page(c.actor, f.page_id, 1, true); sendFile(c, f.id); });
   anyone('GET', '/s/:share/files/:id/.*', (c) => { const s = openShare(c.req, c.p[0]!); const f = files.info(c.p[1]!); if (!f || !inShare(s, f.page_id)) throw notFound('That file'); sendFile(c, f.id); });
